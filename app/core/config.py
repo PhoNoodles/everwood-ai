@@ -1,0 +1,90 @@
+"""Application settings, read from environment variables and an optional `.env`."""
+
+from enum import StrEnum
+
+from pydantic import Field, ValidationError, field_validator
+from pydantic_core import ErrorDetails
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app import __version__
+
+ENV_PREFIX = "EVERWOOD_"
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class LogLevel(StrEnum):
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+    CRITICAL = "CRITICAL"
+
+
+class Settings(BaseSettings):
+    """Validated, immutable configuration. Variables use the `EVERWOOD_` prefix."""
+
+    model_config = SettingsConfigDict(
+        env_prefix=ENV_PREFIX,
+        env_file=".env",
+        # Tolerates the byte-order mark that some Windows editors add.
+        env_file_encoding="utf-8-sig",
+        extra="ignore",
+        frozen=True,
+        str_strip_whitespace=True,
+        # Keeps rejected values, which may be secrets, out of error output.
+        hide_input_in_errors=True,
+    )
+
+    app_name: str = Field(default="Everwood AI", min_length=1)
+    app_version: str = Field(default=__version__, min_length=1)
+    environment: Environment = Environment.DEVELOPMENT
+    log_level: LogLevel = LogLevel.INFO
+    host: str = Field(default="127.0.0.1", min_length=1)
+    port: int = Field(default=8000, ge=1, le=65535)
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _uppercase_log_level(cls, value: object) -> object:
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class ConfigurationError(RuntimeError):
+    """Raised when the environment holds invalid configuration."""
+
+
+def load_settings() -> Settings:
+    """Load settings, reporting every invalid variable by name, never its value."""
+    try:
+        try:
+            return Settings()
+        except ValidationError as error:
+            problems = "\n".join(
+                f"  {_variable(item)}: {_describe(item)}" for item in error.errors()
+            )
+            raise ConfigurationError(f"Invalid configuration:\n{problems}") from None
+    except ConfigurationError:
+        raise
+    except Exception as error:
+        # The environment is not known yet, so details are always withheld.
+        raise ConfigurationError(
+            f"Configuration could not be read ({type(error).__name__}). "
+            "Check that .env is a readable UTF-8 file."
+        ) from None
+
+
+def _variable(error: ErrorDetails) -> str:
+    # Model-level validators have no location: they concern several settings.
+    location = error["loc"]
+    return f"{ENV_PREFIX}{str(location[0]).upper()}" if location else "Settings"
+
+
+def _describe(error: ErrorDetails) -> str:
+    # Messages raised by custom validators are free text that may quote the value.
+    if error["type"] in {"value_error", "assertion_error"}:
+        return "Value is not valid"
+    return error["msg"]

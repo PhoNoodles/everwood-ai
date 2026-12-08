@@ -1,0 +1,93 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches and build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+
+# Test and tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Environment files and secrets
+.env
+.env.*
+*.env
+!.env.example
+.envrc
+.pypirc
+.aws/
+*kubeconfig*
+client_secret*.json
+service_account*.json
+*.tfstate
+*.tfstate.*
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets/
+credentials*.json
+service-account*.json
+.netrc
+
+# Customer uploads and local data (anchored so source packages are unaffected)
+/uploads/
+/documents/
+/data/
+/storage/
+
+# Database backups and exports
+/backups/
+*.dump
+*.backup
+*.bak
+*.sql.gz
+*dump*.sql
+*.sqlite
+*.sqlite3
+*.db
+supabase/.temp/
+
+# Logs
+logs/
+*.log
+
+# Downloaded model weights
+/models/
+.ollama/
+*.gguf
+*.ggml
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.bin
+
+# Evaluation output, which can quote source documents
+/evals/results/
+
+# Editors, operating system and local tool settings
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+.claude/
+tmp/

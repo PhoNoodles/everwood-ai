@@ -1,0 +1,22 @@
+# Local development and verification. Not a production deployment definition.
+name: everwood-ai
+
+services:
+  api:
+    build: .
+    image: everwood-ai:local
+    environment:
+      # Values come from your shell or .env. Host and port inside the container
+      # are fixed by the image, so they are intentionally not passed through.
+      EVERWOOD_APP_NAME: ${EVERWOOD_APP_NAME:-Everwood AI}
+      EVERWOOD_ENVIRONMENT: ${EVERWOOD_ENVIRONMENT:-development}
+      EVERWOOD_LOG_LEVEL: ${EVERWOOD_LOG_LEVEL:-INFO}
+    ports:
+      # Published on the host's loopback interface only.
+      - "127.0.0.1:${EVERWOOD_PUBLISHED_PORT:-8000}:8000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
