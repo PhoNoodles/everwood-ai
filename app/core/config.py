@@ -46,6 +46,33 @@ class Settings(BaseSettings):
     log_level: LogLevel = LogLevel.INFO
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
+    ollama_base_url: str = Field(
+        default="http://localhost:11434",
+        min_length=1,
+    )
+    ollama_model: str = Field(
+        default="qwen3.6:latest",
+        min_length=1,
+    )
+    ollama_timeout: float = Field(
+        default=120,
+        gt=0,
+    )
+    ollama_num_ctx: int = Field(
+        default=4096,
+        gt=0,
+    )
+    ollama_num_predict: int = Field(
+        default=512,
+        gt=0,
+    )
+    ollama_keep_alive: str = Field(
+        default="30m",
+        min_length=1,
+    )
+    ollama_think: bool = Field(
+        default=False,
+    )
 
     @field_validator("log_level", mode="before")
     @classmethod

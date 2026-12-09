@@ -135,7 +135,10 @@ def test_each_application_is_independent() -> None:
 def test_openapi_document_describes_the_health_endpoints(client: TestClient) -> None:
     document = client.get("/openapi.json").json()
 
-    assert set(document["paths"]) == {"/health/live", "/health/ready"}
+    assert {
+        "/health/live",
+        "/health/ready",
+    }.issubset(set(document["paths"]))
     unavailable = document["paths"]["/health/ready"]["get"]["responses"]["503"]
     schema = unavailable["content"]["application/json"]["schema"]
     assert schema["$ref"].endswith("/ErrorResponse")

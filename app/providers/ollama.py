@@ -1,0 +1,85 @@
+import httpx
+from pydantic import BaseModel, ValidationError
+
+
+class OllamaUnavailableError(Exception):
+    """Raised when the Ollama server cannot be reached."""
+
+
+class OllamaTimeoutError(Exception):
+    """Raised when an Ollama request exceeds its timeout."""
+
+
+class OllamaResponseError(Exception):
+    """Raised when Ollama returns an unsuccessful or invalid response."""
+
+
+class OllamaMessage(BaseModel):
+    role: str
+    content: str
+
+
+class OllamaChatResponse(BaseModel):
+    model: str
+    message: OllamaMessage
+    done: bool
+
+
+class OllamaClient:
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        client: httpx.AsyncClient,
+        num_ctx: int,
+        num_predict: int,
+        keep_alive: str,
+        think: bool,
+    ) -> None:
+        # Initialize instance attributes
+        self.base_url = base_url
+        self.model = model
+        self.client = client
+        self.num_ctx = num_ctx
+        self.num_predict = num_predict
+        self.keep_alive = keep_alive
+        self.think = think
+
+    async def generate_answer(self, question: str) -> str:
+        payload = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": question,
+                }
+            ],
+            "stream": False,
+            "think": self.think,
+            "keep_alive": self.keep_alive,
+            "options": {
+                "num_ctx": self.num_ctx,
+                "num_predict": self.num_predict,
+            },
+        }
+
+        url = f"{self.base_url}/api/chat"
+
+        try:
+            response = await self.client.post(url, json=payload)
+            response.raise_for_status()
+        except httpx.ConnectError as error:
+            raise OllamaUnavailableError("Ollama is unavailable") from error
+        except httpx.TimeoutException as error:
+            raise OllamaTimeoutError("Ollama request timed out") from error
+        except httpx.HTTPStatusError as error:
+            raise OllamaResponseError(
+                f"Ollama returned HTTP {error.response.status_code}"
+            ) from error
+
+        try:
+            result = OllamaChatResponse.model_validate_json(response.text)
+        except ValidationError as error:
+            raise OllamaResponseError("Ollama returned an invalid response") from error
+
+        return result.message.content

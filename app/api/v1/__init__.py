@@ -3,8 +3,11 @@
 from fastapi import APIRouter
 
 from app.api.errors import ErrorResponse
+from app.api.v1 import chat
 
 router = APIRouter(
     prefix="/api/v1",
     responses={422: {"model": ErrorResponse}, 500: {"model": ErrorResponse}},
 )
+
+router.include_router(chat.router)

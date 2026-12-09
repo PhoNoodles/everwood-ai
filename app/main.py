@@ -6,12 +6,14 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from typing import Any
 
+import httpx
 from fastapi import FastAPI
 
 from app.api import health, v1
 from app.api.errors import register_error_handlers
 from app.core.config import Environment, Settings, load_settings
 from app.core.logging import configure_logging
+from app.providers.ollama import OllamaClient
 
 logger = logging.getLogger(__name__)
 
@@ -59,13 +61,29 @@ def _guard_lifespan(inner: _Lifespan, *, enabled: bool) -> _Lifespan:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    app.state.ready = True
-    logger.info("Application started")
-    try:
-        yield
-    finally:
-        app.state.ready = False
-        logger.info("Application stopped")
+    settings: Settings = app.state.settings
+
+    async with httpx.AsyncClient(timeout=settings.ollama_timeout) as http_client:
+        ollama_client = OllamaClient(
+            base_url=settings.ollama_base_url,
+            model=settings.ollama_model,
+            client=http_client,
+            num_ctx=settings.ollama_num_ctx,
+            num_predict=settings.ollama_num_predict,
+            keep_alive=settings.ollama_keep_alive,
+            think=settings.ollama_think,
+        )
+
+        app.state.ollama_client = ollama_client
+        app.state.ready = True
+
+        logger.info("Application started")
+
+        try:
+            yield
+        finally:
+            app.state.ready = False
+            logger.info("Application stopped")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -99,6 +117,7 @@ def _build_app(settings: Settings) -> FastAPI:
             "auto_configure": False,
         },
     )
+    app.state.settings = settings
     app.state.ready = False
 
     register_error_handlers(app)
