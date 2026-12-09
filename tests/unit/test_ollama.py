@@ -3,6 +3,8 @@ import asyncio
 import httpx
 import pytest
 
+from collections.abc import Callable
+
 from app.providers.ollama import (
     OllamaClient,
     OllamaResponseError,
@@ -31,20 +33,6 @@ def mock_status_error(
         json={"error": "Model not found"},
     )
 
-
-def test_generate_answer_status_error() -> None:
-    async def run() -> None:
-        transport = httpx.MockTransport(mock_status_error)
-
-        async with httpx.AsyncClient(transport=transport) as client:
-            ollama_client = create_ollama_client(client)
-
-            with pytest.raises(OllamaResponseError, match="Ollama returned HTTP 404"):
-                await ollama_client.generate_answer("Hello")
-
-    asyncio.run(run())
-
-
 def mock_timeout_error(
     request: httpx.Request,
 ) -> httpx.Response:
@@ -53,20 +41,6 @@ def mock_timeout_error(
         request=request,
     )
 
-
-def test_generate_answer_timeout() -> None:
-    async def run() -> None:
-        transport = httpx.MockTransport(mock_timeout_error)
-
-        async with httpx.AsyncClient(transport=transport) as client:
-            ollama_client = create_ollama_client(client)
-
-            with pytest.raises(OllamaTimeoutError):
-                await ollama_client.generate_answer("Hello")
-
-    asyncio.run(run())
-
-
 def mock_connection_error(
     request: httpx.Request,
 ) -> httpx.Response:
@@ -74,20 +48,6 @@ def mock_connection_error(
         "Connection refused",
         request=request,
     )
-
-
-def test_generate_answer_connection_error() -> None:
-    async def run() -> None:
-        transport = httpx.MockTransport(mock_connection_error)
-
-        async with httpx.AsyncClient(transport=transport) as client:
-            ollama_client = create_ollama_client(client)
-
-            with pytest.raises(OllamaUnavailableError):
-                await ollama_client.generate_answer("Hello")
-
-    asyncio.run(run())
-
 
 def mock_handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(
@@ -128,15 +88,47 @@ def mock_invalid_handler(
         },
     )
 
+@pytest.mark.parametrize(
+    "handler, expected_error, expected_message",
+    [
+        (
+            mock_connection_error,
+            OllamaUnavailableError,
+            "Ollama is unavailable",
+        ),
+        (
+            mock_timeout_error,
+            OllamaTimeoutError,
+            "Ollama request timed out",
+        ),
+        (
+            mock_status_error,
+            OllamaResponseError,
+            "Ollama returned HTTP 404",
+        ),
+        (
+            mock_invalid_handler,
+            OllamaResponseError,
+            "Ollama returned an invalid response",
+        ),
+    ],
+)
 
-def test_generate_answer_invalid_response() -> None:
+def test_generate_answer_errors(
+    handler: Callable[[httpx.Request], httpx.Response],
+    expected_error: type[Exception],
+    expected_message: str,
+) -> None:
     async def run() -> None:
-        transport = httpx.MockTransport(mock_invalid_handler)
+        transport = httpx.MockTransport(handler)
 
         async with httpx.AsyncClient(transport=transport) as client:
             ollama_client = create_ollama_client(client)
 
-            with pytest.raises(OllamaResponseError):
+            with pytest.raises(
+                expected_error,
+                match=expected_message,
+            ):
                 await ollama_client.generate_answer("Hello")
 
     asyncio.run(run())
