@@ -39,13 +39,17 @@ async def database(
         async with pool.connection() as db:
             result = await (
                 await db.execute(
-                    """select current_user as name,rolsuper,rolbypassrls,
-                'rag.jobs'::regclass from pg_roles where rolname=current_user"""
+                    """select current_user as name,session_user as login,
+                rolsuper,rolbypassrls,'rag.jobs'::regclass as jobs,
+                'rag.usage_events'::regclass as usage_events,
+                'rag.retention_events'::regclass as retention_events
+                from pg_roles where rolname=current_user"""
                 )
             ).fetchone()
             if (
                 not result
                 or result["name"] != role
+                or result["login"] != role
                 or result["rolsuper"]
                 or result["rolbypassrls"]
             ):

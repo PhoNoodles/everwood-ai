@@ -90,6 +90,48 @@ def test_tenant_reporting(client):
     assert admin["Authorization"].split()[1] not in result.text
 
 
+@pytest.mark.parametrize("revoke", [False, True])
+def test_direct_access_lost_during_generation(client, revoke):
+    from app.providers.ollama import OllamaClient
+
+    admin, _ = business()
+    t = tenant(admin)
+
+    def handler(request):
+        with psycopg.connect(dsn()) as db:
+            db.execute(
+                """update rag.credentials set admin=false, revoked=%s
+                   where tenant_id=%s and admin""",
+                (revoke, t),
+            )
+        return httpx.Response(
+            200,
+            json={
+                "model": "synthetic",
+                "done": True,
+                "eval_count": 12,
+                "message": {"role": "assistant", "content": "withheld marker"},
+            },
+        )
+
+    transport = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client.app.state.ollama_client = OllamaClient(
+        "http://localhost", "synthetic", transport, 4096, 512, "1m", False
+    )
+    result = client.post(
+        "/api/v1/chat", headers=admin, json={"request_message": "test"}
+    )
+    assert result.status_code == 403
+    assert "marker" not in result.text
+    if not revoke:
+        with psycopg.connect(dsn()) as db:
+            assert db.execute(
+                """select output_tokens from rag.usage_events
+                   where tenant_id=%s and operation='generate'""",
+                (t,),
+            ).fetchone() == (12,)
+
+
 def test_atomic_admission_and_expiry(client):
     admin, customer = business()
     t = tenant(admin)

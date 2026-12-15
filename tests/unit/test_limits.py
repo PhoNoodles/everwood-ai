@@ -1,5 +1,7 @@
 import asyncio
 import hashlib
+import json
+import logging
 from uuid import uuid4
 
 import httpx
@@ -9,6 +11,7 @@ from pydantic import SecretStr
 
 from app.api.v1.search import Question
 from app.core.config import Settings
+from app.core.logging import JsonFormatter
 from app.grounding import ground
 from app.main import create_app
 from app.providers.models import ModelError, Models, Transport
@@ -23,6 +26,34 @@ def test_limits() -> None:
         assert response.json()["error"]["code"]
         assert api.get("/api/v1/bases").status_code == 429
         assert api.get("/health/live").status_code == 200
+
+
+def test_request_log_uses_server_metadata_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    formatter = JsonFormatter(include_exception_messages=False)
+    with (
+        TestClient(create_app(Settings(request_rpm=1))) as api,
+        caplog.at_level(logging.INFO, logger="app.api.limits"),
+    ):
+        first = api.post(
+            "/api/v1/chat?note=private-marker",
+            headers={"X-Request-ID": "private-marker"},
+            json={"private-marker": "private-marker"},
+        )
+        second = api.get("/api/private-marker")
+    rows = [
+        json.loads(formatter.format(r))
+        for r in caplog.records
+        if r.name == "app.api.limits"
+    ]
+    assert [r["status"] for r in rows] == [422, 429]
+    assert [r["route"] for r in rows] == ["chat", "unmatched"]
+    assert "private-marker" not in json.dumps(rows)
+    assert first.headers["x-request-id"] != second.headers["x-request-id"]
+    for row, response in zip(rows, (first, second), strict=True):
+        assert row["request_id"] == response.headers["x-request-id"]
+        assert row["elapsed_ms"] >= 0
 
 
 def test_override_request() -> None:

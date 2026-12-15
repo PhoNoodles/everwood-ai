@@ -29,6 +29,7 @@ class Scope:
     tenant: UUID
     digest: str | None = None
     retry: bool = False
+    admin: bool = False
 
 
 current: ContextVar[Scope | None] = ContextVar("usage_scope", default=None)
@@ -97,7 +98,9 @@ async def track(
     async with scope.pool.connection() as db:
         if scope.digest:
             await db.execute("select set_config('rag.digest',%s,true)", (scope.digest,))
-            if not (await one(db, "select rag.scope() as tenant"))["tenant"]:
+            if (await one(db, "select rag.scope(%s) as tenant", (scope.admin,)))[
+                "tenant"
+            ] != scope.tenant:
                 raise HTTPException(403, "Access denied")
         result = await one(
             db,
@@ -154,6 +157,12 @@ async def api_account(
     access: Access, operation: str, *, admin: bool = False
 ) -> AsyncIterator[None]:
     async with access.transaction(admin=admin) as (_, tenant):
-        scope = Scope(access.pool, tenant, access.digest)
+        scope = Scope(access.pool, tenant, access.digest, admin=admin)
     async with account(scope, operation):
         yield
+        # The caller can lose admin rights while the model is running.
+        # Check after inference settlement so a downgrade preserves token usage.
+        if admin:
+            async with access.transaction(admin=True) as (_, confirmed):
+                if confirmed != tenant:
+                    raise HTTPException(403, "Access denied")

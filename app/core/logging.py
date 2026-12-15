@@ -78,12 +78,15 @@ class JsonFormatter(logging.Formatter):
         self._include_exception_messages = include_exception_messages
 
     def format(self, record: logging.LogRecord) -> str:
-        entry = {
+        entry: dict[str, object] = {
             "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": self._message(record),
         }
+        if record.name == "app.api.limits" and record.msg == "API request":
+            for key in ("request_id", "route", "status", "elapsed_ms"):
+                entry[key] = getattr(record, key, None)
         if record.exc_info and record.exc_info[0] is not None:
             exc_type, exc, trace = record.exc_info
             entry["exception"] = self._format_traceback(exc_type, exc, trace)

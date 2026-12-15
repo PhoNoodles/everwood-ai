@@ -35,6 +35,7 @@ required.
 
 - Tenant-bound service keys, restricted roles and row-level security
 - [Persistent usage reporting and shared tenant limits](docs/architecture/0012-usage.md)
+- [Local load and restore results](docs/experiments/004-operations.md) and [Bookings backend contract](docs/bookings.md)
 - PDF and UTF-8 versions, PostgreSQL jobs and resumable backfills
 - Exact cosine, full-text search, hybrid RRF and optional lexical reranking with [controlled comparisons](docs/experiments/003-retrieval.md)
 - Cited answers, partial answers, abstention and synthetic evaluation

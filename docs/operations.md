@@ -189,8 +189,8 @@ in .env.mvp-test. Existing QA installations can run the final command directly.
    Use EVERWOOD_DATABASE_URL per process when running without Compose.
    Never run the API as postgres, a service role or an RLS bypass login.
 4. Optionally configure a private bucket named everwood-originals. Grant only a
-   dedicated worker JWT the necessary bucket permissions for upload and
-   overwrite. Set EVERWOOD_STORAGE_URL to the HTTPS project origin and
+   dedicated worker JWT the necessary bucket permissions for upload,
+   overwrite and verified removal. Set EVERWOOD_STORAGE_URL to the HTTPS project origin and
    EVERWOOD_STORAGE_KEY to a project publishable API key. Supply
    EVERWOOD_STORAGE_JWT separately as a restricted worker token. Arrange
    rotation before expiry. Test on staging before enabling. Archive
@@ -211,10 +211,20 @@ in .env.mvp-test. Existing QA installations can run the final command directly.
 7. Readiness checks the database when configured. It cannot guarantee available
    model quota, worker progress or answer quality. Exercise recovery, account
    revocation, erasure of every replica, prompt attacks, load and backfill
-   before public access. In-process rate limits reset on restart and do not
-   coordinate across replicas. Customer traffic and ingestion share provider
-   quotas. A sandboxed parser, audited retention workflows, tenant cost controls,
-   abuse testing and production review remain necessary.
+   before public access. The IP guard resets on restart. Tenant and provider
+   limits persist across processes in one database. Worker sublimits reserve
+   foreground capacity. Review parser containment, archive inventory, provider
+   quotas, retention of usage events and abuse prevention before deployment.
+
+## Operational checks
+
+Follow the [load and restore rehearsal](experiments/004-operations.md)
+in synthetic QA. Verify migrations and direct login identities before
+restarting. For API requests correlate X-Request-ID with the JSON request
+event. Aggregate elapsed_ms and status by route name. Never use request IDs
+as metric labels. Limit access to logs, set rotation and suppress raw paths
+at the proxy and ASGI server. Review the [Bookings contract](bookings.md)
+before exposing any route to a calling backend.
 
 ## Withdrawal and erasure
 

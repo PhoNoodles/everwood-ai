@@ -1,7 +1,9 @@
 """Bound ingress before FastAPI buffers JSON. In-process budgets per replica."""
 
+import logging
 import time
 from collections import Counter
+from uuid import uuid4
 
 from fastapi import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -22,6 +24,33 @@ class Limits:
         if scope["type"] != "http" or not scope["path"].startswith("/api/"):
             await self.app(scope, receive, send)
             return
+        started = time.monotonic()
+        request_id = uuid4().hex
+        status = 500
+
+        async def observed(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                message.setdefault("headers", []).append(
+                    (b"x-request-id", request_id.encode("ascii"))
+                )
+            await send(message)
+
+        try:
+            await self._serve(scope, receive, observed)
+        finally:
+            logging.getLogger(__name__).info(
+                "API request",
+                extra={
+                    "request_id": request_id,
+                    "route": getattr(scope.get("route"), "name", "unmatched"),
+                    "status": status,
+                    "elapsed_ms": round((time.monotonic() - started) * 1000, 2),
+                },
+            )
+
+    async def _serve(self, scope: Scope, receive: Receive, send: Send) -> None:
         minute = int(time.monotonic() / 60)
         if minute != self.minute:
             self.minute = minute

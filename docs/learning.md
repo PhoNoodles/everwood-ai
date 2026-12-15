@@ -146,3 +146,19 @@ recall here. A learned reranker would require latency and quality evidence.
 The initial live sample scored 5/9 on strict answers. It is a debugging set.
 Do not use this as a reliability guarantee. The operations checklist records
 remaining deployment and privacy work.
+
+## Follow the post-MVP changes
+
+Use the [tracker](progress.md) for the paired answer runs and retrieval
+sweeps. Trace one [Bookings request](bookings.md) through Limits in
+app/api/limits.py and api_account in app/repositories/usage.py. The request
+event contains a server-generated ID, route name, status and elapsed time.
+Usage tickets track individual operations across restarts. Why might one
+request have several tickets? What is lost when a process crashes?
+
+Direct admin chat now rechecks admin rights before releasing the response.
+The previous tenant-only recheck could miss a downgrade during inference.
+See checks/test_usage.py for the downgrade and revocation tests. The
+database pool also verifies the login identity because admission classifies
+worker traffic by session user. Compare the [load and recovery results](experiments/004-operations.md)
+before deciding whether to change pool size or introduce another service.

@@ -27,6 +27,9 @@ you do not own or have permission to test.
 - Keep all routes private. Database-backed routes use tenant service tokens
   and RLS. The worker is privileged across tenants. Protect it separately.
 - Direct Ollama chat in development without a database is unauthenticated.
+- Use the [server-side integration boundary](docs/bookings.md). Treat
+  usage aggregates, request logs and recoverable originals as restricted.
+  Reconcile revocations and purges before restoring access from backups.
 - Use synthetic data only. Parser isolation, secret rotation, end-user access,
   abuse prevention and production privacy controls need additional review.
 - Follow the [operator checklist](docs/operations.md) before any deployment.
