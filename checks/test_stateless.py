@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import httpx
 import psycopg
@@ -132,3 +134,93 @@ def test_independent_requests(provider):
         assert len(questions) == 3
         assert len(prompts) == 2
         api.portal.call(transport.aclose)
+
+
+def test_concurrent_withdrawal_is_scoped():
+    s = settings().model_copy(update={"generation_rpm": 60000})
+    both_started = Event()
+    release = asyncio.Event()
+    seen = {}
+    facts = {"Alder": "Alder closes at 5 PM.", "Birch": "Birch closes at 9 PM."}
+
+    async def respond(request):
+        if request.url.path == "/api/embed":
+            return fake(request)
+        messages = json.loads(request.content)["messages"]
+        prompt = json.loads(messages[-1]["content"])
+        text = prompt["sources"][0]["text"]
+        seen[prompt["question"]] = prompt["sources"]
+        if len(seen) == 2:
+            both_started.set()
+        await asyncio.wait_for(release.wait(), timeout=15)
+        draft = {
+            "status": "answered",
+            "answer": text,
+            "evidence": [{"source": 1, "quote": text}],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "done": True,
+                "model": "mock",
+                "message": {"role": "assistant", "content": json.dumps(draft)},
+                "prompt_eval_count": 12,
+                "eval_count": 4 if text == facts["Alder"] else 6,
+            },
+        )
+
+    with TestClient(
+        create_app(s), backend_options={"loop_factory": asyncio.SelectorEventLoop}
+    ) as api:
+        transport = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        local = OllamaClient(
+            "http://localhost", "mock", transport, 4096, 512, "1m", False
+        )
+        api.app.state.models = Models(s, transport, local)
+        businesses = {}
+        for name, text in facts.items():
+            admin, customer = business()
+            base = create(api, admin)
+            item = upload(api, base, admin, text.encode(), {"publish": True}).json()
+            drain(item["version_id"])
+            businesses[name] = (admin, customer, base, item["document_id"])
+
+        def ask(name):
+            _, customer, base, _ = businesses[name]
+            return api.post(
+                base + "/chat",
+                headers=customer,
+                json={"question": f"When does {name} close?"},
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            alder, birch = [pool.submit(ask, name) for name in facts]
+            try:
+                assert both_started.wait(timeout=10)
+                admin, _, base, doc = businesses["Alder"]
+                assert api.delete(base + "/documents/" + doc, headers=admin).is_success
+            finally:
+                api.portal.call(release.set)
+            withdrawn = alder.result()
+            retained = birch.result()
+        api.portal.call(transport.aclose)
+        assert seen == {
+            f"When does {name} close?": [{"source": 1, "text": text}]
+            for name, text in facts.items()
+        }
+        assert withdrawn.status_code == 200
+        assert withdrawn.json()["status"] == "insufficient"
+        assert withdrawn.json()["sources"] == []
+        assert "5 PM" not in withdrawn.text
+        assert retained.status_code == 200
+        assert retained.json()["answer"] == facts["Birch"]
+        assert retained.json()["sources"][0]["document"] == businesses["Birch"][3]
+        for name, expected in (("Alder", 4), ("Birch", 6)):
+            report = api.get("/api/v1/usage", headers=businesses[name][0]).json()[
+                "usage"
+            ]
+            assert [
+                r["measured_output_tokens"]
+                for r in report
+                if r["operation"] == "generate"
+            ] == [expected]
