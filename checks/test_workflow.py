@@ -281,3 +281,31 @@ def test_grounded_pdf(api):
             }
         )
         assert verify(raw, hits).status == "insufficient"
+
+
+@pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid"])
+def test_rank(api, mode):
+    import httpx
+
+    from app.providers.models import Models
+
+    admin, customer = business()
+    api.app.state.models = Models(
+        settings(), httpx.AsyncClient(transport=httpx.MockTransport(fake))
+    )
+    base = create(api, admin)
+    for text in (b"Use XR-102 for replacement", b"Basic refund"):
+        drain(upload(api, base, admin, text, {"publish": True}).json()["version_id"])
+    assert (
+        api.put(
+            base + "/retrieval", headers=admin, json={"mode": mode, "rerank": True}
+        ).status_code
+        == 200
+    )
+    hits = api.post(
+        base + "/search", headers=customer, json={"question": "XR-102"}
+    ).json()
+    assert "XR-102" in hits[0]["body"]
+    assert len({h["chunk"] for h in hits}) == len(hits)
+    if mode == "keyword":
+        assert len(hits) == 1

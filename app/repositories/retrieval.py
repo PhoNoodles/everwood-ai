@@ -8,6 +8,7 @@ from app.repositories.database import Access, one
 
 
 class Index(BaseModel):
+    retrieval: dict[str, object]
     base: UUID
     model: UUID
     space: Space
@@ -28,7 +29,7 @@ async def resolve(access: Access, base: UUID) -> Index:
     async with access.transaction() as (db, tenant):
         row = await one(
             db,
-            """select k.id as base,m.id as model,m.spec as space
+            """select k.id as base,m.id as model,m.spec as space,k.retrieval
             from knowledge_bases k join rag.models m on m.id=k.model_id
             where k.tenant_id=%s and k.id=%s and k.is_active""",
             (tenant, base),
@@ -80,3 +81,19 @@ async def still_visible(access: Access, index: Index, hits: list[Hit]) -> bool:
             )
         ).fetchall()
         return len(result) == len(hits)
+
+
+async def keyword(access: Access, index: Index, question: str, limit: int) -> list[Hit]:
+    async with access.transaction() as (db, tenant):
+        rows = await (
+            await db.execute(
+                AUTHORIZED
+                + sql.SQL("""
+            , query as (select websearch_to_tsquery('english',%s) as q)
+            select chunk,document,version,name,ordinal,page,body,
+            ts_rank_cd(terms,q) as score from allowed,query where terms @@ q
+            order by score desc,chunk limit %s"""),
+                (tenant, index.base, index.model, " OR ".join(question.split()), limit),
+            )
+        ).fetchall()
+        return [Hit.model_validate(r) for r in rows]

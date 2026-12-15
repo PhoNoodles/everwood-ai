@@ -1,17 +1,23 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.knowledge import Identity
 from app.grounding import Answer, ground
 from app.providers.models import Models
-from app.repositories.retrieval import Hit, Index, resolve, semantic, still_visible
+from app.ranking import Options, rank
+from app.repositories.database import one
+from app.repositories.retrieval import Hit, Index, resolve, still_visible
 
 router = APIRouter(prefix="/bases/{base}", tags=["retrieval"])
 
 
 class Question(BaseModel):
+    mode: Literal["semantic", "keyword", "hybrid"] | None = None
+    rerank: bool | None = None
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=1000, pattern=r"^[^\x00]+$")
     k: int | None = Field(default=None, ge=1, le=20)
@@ -29,8 +35,30 @@ async def search(
 async def retrieve(
     access: Identity, index: Index, models: Models, body: Question
 ) -> list[Hit]:
-    vector = await models.encoder(index.space).embed_query(body.question)
-    return await semantic(access, index, vector, body.k or models.settings.top_k)
+    s = models.settings
+    config = {
+        "mode": s.search_mode,
+        "k": s.top_k,
+        "candidates": s.candidates,
+        "rrf": s.rrf,
+        **index.retrieval,
+        **body.model_dump(exclude={"question"}, exclude_none=True),
+    }
+    return await rank(
+        access, index, models, body.question, Options.model_validate(config)
+    )
+
+
+@router.put("/retrieval")
+async def configure(base: UUID, body: Options, access: Identity) -> Options:
+    async with access.transaction(admin=True) as (db, tenant):
+        await one(
+            db,
+            """update knowledge_bases set retrieval=%s
+        where id=%s and tenant_id=%s returning id""",
+            (Jsonb(body.model_dump(exclude_unset=True)), base, tenant),
+        )
+        return body
 
 
 @router.post("/chat")

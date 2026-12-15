@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     generation_rpm: int = Field(default=20, ge=1)
     batch_size: int = Field(default=8, ge=1, le=32)
     hosted_synthetic: bool = False
+    search_mode: Literal["semantic", "keyword", "hybrid"] = "semantic"
+    candidates: int = Field(default=12, ge=1, le=100)
+    rrf: int = Field(default=60, ge=1, le=1000)
     top_k: int = Field(default=4, ge=1, le=20)
     chunk_chars: int = Field(default=800, ge=100, le=3000)
     overlap_chars: int = Field(default=100, ge=0, le=500)
