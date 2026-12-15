@@ -5,6 +5,7 @@ using the [experiment index](experiments/README.md) and the current notes here.
 
 | Area | Implemented | Remaining work |
 |---|---|---|
+| MVP chat | [Stateless questions](architecture/0013-stateless.md) and [clarification replay](experiments/005-stateless.md) | Measure ambiguous and self-contained questions across languages |
 | Answer quality | Paired runs on workshops and held-out industries, stronger evidence checks | Broader attribution and false refusals |
 | Data lifecycle | [Withdrawal, recovery, audited purge and bounded PDF parsing](architecture/0011-retention.md) | Reconcile legacy replicas and test staging Storage |
 | Retrieval | [Windows, dimensions and thresholds](experiments/003-retrieval.md) | Larger corpus and new blind split before changing defaults |

@@ -19,6 +19,12 @@ sequenceDiagram
 
 ## Server boundary
 
+Follow [ADR 0013](architecture/0013-stateless.md). The session in the
+diagram authenticates the Bookings user. AI receives only the current
+question, never a transcript or session identifier. Display earlier messages
+in page memory only. Clear on reload, sign-out or business change. Do not
+append earlier answers or rewrite follow-ups. Ask for a complete question.
+
 Check origin, CSRF protections, session and business permissions before
 calling. For a public widget the server needs a separate reviewed mapping
 from the public storefront to a fixed customer audience. Reject extra browser
@@ -67,7 +73,7 @@ links, tool instructions, booking updates, payments or refunds from a reply.
 |---|---|
 | answered | Require at least one source and display the quotes with the answer |
 | partial | Require sources and explicitly flag incomplete information |
-| insufficient | Show a fixed fallback and offer a human contact |
+| insufficient | Display the server's plain-text clarification or fallback, with no sources. Offer a human contact if needed |
 | 401, 403, 404 | Fail closed and check binding or revocation privately |
 | 413, 422 | Ask for a shorter valid question |
 | 429, 503 | Honor numeric Retry-After when supplied and defer further submissions |

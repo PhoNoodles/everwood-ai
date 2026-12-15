@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -63,8 +63,10 @@ async def configure(base: UUID, body: Options, access: Identity) -> Options:
 
 @router.post("/chat")
 async def grounded_chat(
-    base: UUID, body: Question, request: Request, access: Identity
+    base: UUID, body: Question, request: Request, response: Response, access: Identity
 ) -> Answer:
+    """Answer one standalone question. Send only the current question and options."""
+    response.headers["Cache-Control"] = "private, no-store"
     models: Models = request.app.state.models
     index = await resolve(access, base)
     hits = await retrieve(access, index, models, body)

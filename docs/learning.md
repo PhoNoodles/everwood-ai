@@ -1,5 +1,8 @@
 # Learning guide for the working MVP
 
+See [the stateless replay](experiments/005-stateless.md) for an example
+of a correctly quoted answer to an underspecified question.
+
 Start with [local setup and the PDF demo](operations.md). Then compare the
 [measured baseline](experiments/001-baseline.md) with the code, one concept
 at a time. The demo asks when a refund will arrive. A complete run returns

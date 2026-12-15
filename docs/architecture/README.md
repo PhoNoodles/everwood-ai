@@ -21,3 +21,5 @@ See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](fut
 [0011 · Document retention and recovery](0011-retention.md) supersedes the pending erasure plan in ADR 0008.
 
 [0012 · Persistent usage and shared limits](0012-usage.md) covers admission, cooldown and measurement.
+
+[0013 · Stateless business questions](0013-stateless.md) defines the MVP chat boundary.
