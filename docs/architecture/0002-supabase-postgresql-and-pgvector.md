@@ -35,4 +35,6 @@ may be used is to be decided when the schema is designed.
 
 ## Implementation status
 
-Not implemented. There is no database connection, schema or migration.
+Verified on local Supabase Postgres 17. Originals are staged in private bytea
+rows. The worker can also archive them to a private Supabase Storage bucket.
+The remote archive has mock coverage only. See ADR 0010.

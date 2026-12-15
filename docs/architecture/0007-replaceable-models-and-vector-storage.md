@@ -32,5 +32,6 @@ different embedding models are never compared.
 
 ## Implementation status
 
-The chat route depends directly on the Ollama client. Independent provider
-selection and vector storage remain planned.
+Independent RAG providers, model versioning and pgvector repositories are
+implemented. Direct chat remains Ollama-specific. The API and worker still
+contain workflow SQL. A second vector backend has not been implemented.

@@ -29,8 +29,10 @@ async def live() -> LivenessResponse:
     responses={503: {"model": ErrorResponse}},
 )
 async def ready(request: Request) -> ReadinessResponse:
-    # There are no external dependencies yet, so readiness means only that
-    # startup has completed. Add a check here when a real dependency is added.
     if not request.app.state.ready:
         raise HTTPException(status_code=503, detail="Application is not ready")
+    pool = request.app.state.pool
+    if pool:
+        async with pool.connection() as db:
+            await db.execute("select 1 from rag.jobs limit 0")
     return ReadinessResponse()

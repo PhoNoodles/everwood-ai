@@ -66,7 +66,7 @@ async def semantic(
                 + sql.SQL("""
             select chunk,document,version,name,ordinal,page,body,
             1-(embedding <=> %s::vector) as score from allowed
-            order by score desc,chunk limit %s"""),
+            order by score desc,body,ordinal,chunk limit %s"""),
                 (tenant, index.base, index.model, str(vector), limit),
             )
         ).fetchall()
@@ -94,7 +94,7 @@ async def keyword(access: Access, index: Index, question: str, limit: int) -> li
             , query as (select websearch_to_tsquery('english',%s) as q)
             select chunk,document,version,name,ordinal,page,body,
             ts_rank_cd(terms,q) as score from allowed,query where terms @@ q
-            order by score desc,chunk limit %s"""),
+            order by score desc,body,ordinal,chunk limit %s"""),
                 (tenant, index.base, index.model, " OR ".join(question.split()), limit),
             )
         ).fetchall()

@@ -35,4 +35,4 @@ belongs in a separate worker (see [ADR 0005](0005-asynchronous-document-ingestio
 ## Implementation status
 
 Implemented: application factory, health endpoints, configuration, logging and
-error handling. No RAG components exist yet.
+error handling, versioned RAG routes and a separate Python worker.

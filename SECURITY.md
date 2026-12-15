@@ -24,10 +24,12 @@ you do not own or have permission to test.
 
 ## Current security posture
 
-- There is no authentication or authorization. Run the service only on a trusted
-  machine or network.
-- No credentials, database or customer data are used.
-- Tenant isolation is a design requirement and is **not yet implemented**.
+- Keep all routes private. Database-backed routes use tenant service tokens
+  and RLS. The worker is privileged across tenants. Protect it separately.
+- Direct Ollama chat in development without a database is unauthenticated.
+- Use synthetic data only. Parser isolation, secret rotation, end-user access,
+  abuse prevention and production privacy controls need additional review.
+- Follow the [operator checklist](docs/operations.md) before any deployment.
 
 ## Rules for operators and contributors
 

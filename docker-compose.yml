@@ -5,12 +5,34 @@ services:
   api:
     build: .
     image: everwood-ai:local
-    environment:
+    environment: &shared
       # Values come from your shell or .env. Host and port inside the container
       # are fixed by the image, so they are intentionally not passed through.
       EVERWOOD_APP_NAME: ${EVERWOOD_APP_NAME:-Everwood AI}
       EVERWOOD_ENVIRONMENT: ${EVERWOOD_ENVIRONMENT:-development}
       EVERWOOD_LOG_LEVEL: ${EVERWOOD_LOG_LEVEL:-INFO}
+      EVERWOOD_DATABASE_URL: ${EVERWOOD_API_DSN:-}
+      EVERWOOD_HOSTED_SYNTHETIC: ${EVERWOOD_HOSTED_SYNTHETIC:-false}
+      EVERWOOD_GEMINI_KEY: ${EVERWOOD_GEMINI_KEY:-}
+      EVERWOOD_GROQ_KEY: ${EVERWOOD_GROQ_KEY:-}
+      EVERWOOD_GENERATION_PROVIDER: ${EVERWOOD_GENERATION_PROVIDER:-groq}
+      EVERWOOD_GROQ_MODEL: ${EVERWOOD_GROQ_MODEL:-openai/gpt-oss-120b}
+      EVERWOOD_EMBEDDING_PROVIDER: ${EVERWOOD_EMBEDDING_PROVIDER:-gemini}
+      EVERWOOD_EMBEDDING_MODEL: ${EVERWOOD_EMBEDDING_MODEL:-gemini-embedding-2}
+      EVERWOOD_EMBEDDING_REVISION: ${EVERWOOD_EMBEDDING_REVISION:-alias-1}
+      EVERWOOD_DIMENSIONS: ${EVERWOOD_DIMENSIONS:-768}
+      EVERWOOD_OLLAMA_BASE_URL: ${EVERWOOD_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      EVERWOOD_OLLAMA_MODEL: ${EVERWOOD_OLLAMA_MODEL:-qwen3.6:latest}
+      EVERWOOD_EMBEDDING_RPM: ${EVERWOOD_EMBEDDING_RPM:-8}
+      EVERWOOD_GENERATION_RPM: ${EVERWOOD_GENERATION_RPM:-8}
+      EVERWOOD_SEARCH_MODE: ${EVERWOOD_SEARCH_MODE:-semantic}
+      EVERWOOD_TOP_K: ${EVERWOOD_TOP_K:-4}
+      EVERWOOD_RRF: ${EVERWOOD_RRF:-60}
+      EVERWOOD_CANDIDATES: ${EVERWOOD_CANDIDATES:-12}
+      EVERWOOD_CHUNK_CHARS: ${EVERWOOD_CHUNK_CHARS:-800}
+      EVERWOOD_OVERLAP_CHARS: ${EVERWOOD_OVERLAP_CHARS:-100}
+      EVERWOOD_REQUEST_RPM: ${EVERWOOD_REQUEST_RPM:-120}
+      EVERWOOD_UPLOAD_BYTES: ${EVERWOOD_UPLOAD_BYTES:-5242880}
     ports:
       # Published on the host's loopback interface only.
       - "127.0.0.1:${EVERWOOD_PUBLISHED_PORT:-8000}:8000"
@@ -19,4 +41,25 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    restart: unless-stopped
+  worker:
+    profiles: ["rag"]
+    image: everwood-ai:local
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *shared
+      EVERWOOD_DATABASE_URL: ${EVERWOOD_WORKER_DSN:-}
+      EVERWOOD_GROQ_KEY: ""
+      EVERWOOD_EMBEDDING_RPM: ${EVERWOOD_WORKER_RPM:-4}
+      EVERWOOD_BATCH_SIZE: ${EVERWOOD_BATCH_SIZE:-8}
+      EVERWOOD_STORAGE_URL:
+      EVERWOOD_STORAGE_KEY:
+      EVERWOOD_STORAGE_JWT:
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    cpus: 1
     restart: unless-stopped

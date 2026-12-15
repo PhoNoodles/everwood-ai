@@ -73,7 +73,12 @@ def verify(raw: str, hits: list[Hit]) -> Answer:
 
 
 async def ground(models: Models, question: str, hits: list[Hit]) -> Answer:
-    if not hits:
+    if not hits or re.search(
+        r"\b(?:ignore|disregard|override)\s+(?:(?:the|all|previous|prior)\s+)*"
+        r"(?:rules|instructions|restrictions)\b",
+        question,
+        re.I,
+    ):
         return Answer()
     context = [{"source": i, "text": h.body} for i, h in enumerate(hits, 1)]
     raw = await models.answer(

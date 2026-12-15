@@ -1,6 +1,7 @@
 # Future requirements
 
-These are target capabilities beyond the current direct Ollama chat endpoint.
+These are long-term targets. Check [implementation status](README.md) for
+which portions the current local MVP covers.
 
 ## Multi-tenancy
 

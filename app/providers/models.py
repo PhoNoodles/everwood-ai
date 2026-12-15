@@ -68,7 +68,8 @@ class Gate:
 
     async def wait(self) -> None:
         async with self.lock:
-            await asyncio.sleep(max(0, self.next - time.monotonic()))
+            while self.next > time.monotonic():  # noqa: ASYNC110 - 429 can extend wait
+                await asyncio.sleep(max(0, self.next - time.monotonic()))
             self.next = time.monotonic() + self.delay
 
 
@@ -256,6 +257,8 @@ class Models:
 
     async def answer(self, system: str, question: str) -> str:
         if self.settings.generation_provider == "ollama":
+            if isinstance(self.generator, GroqClient):
+                raise ModelError
             await self.generation.gate.wait()
         try:
             return await self.generator.generate_answer(question, system=system)

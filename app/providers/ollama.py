@@ -82,6 +82,8 @@ class OllamaClient:
             raise OllamaResponseError(
                 f"Ollama returned HTTP {error.response.status_code}"
             ) from error
+        except httpx.TransportError as error:
+            raise OllamaUnavailableError("Ollama is unavailable") from error
 
         try:
             result = OllamaChatResponse.model_validate_json(response.text)

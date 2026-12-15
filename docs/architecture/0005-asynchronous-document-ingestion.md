@@ -31,4 +31,5 @@ separately from the API.
 
 ## Implementation status
 
-Not implemented. There is no worker, queue or job table.
+Implemented in app/worker.py with a PostgreSQL queue, leased claims and
+fenced batches. Explicit cancellation of individual ingest jobs remains open.

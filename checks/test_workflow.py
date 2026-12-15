@@ -16,6 +16,10 @@ from checks.setup_db import dsn
 
 def settings(role="everwood_api"):
     return Settings(
+        storage_url=None,
+        storage_key=None,
+        storage_jwt=None,
+        hosted_synthetic=False,
         database_url=SecretStr(dotenv_values(".env.mvp-test")[role]),
         embedding_provider="ollama",
         embedding_model="all-minilm:latest",
@@ -359,3 +363,60 @@ def test_model_migration(api):
         api.post(url + "/switch", headers=admin, json=body).json()["model_id"]
         == body["expected"]
     )
+
+
+def test_security_controls(api):
+    admin, customer = business()
+    other, _ = business()
+    base = create(api, admin)
+    metrics = "/api/v1/metrics"
+    assert api.get(metrics, headers=customer).status_code == 403
+    assert (
+        api.post(
+            "/api/v1/chat", headers=customer, json={"request_message": "hi"}
+        ).status_code
+        == 403
+    )
+    assert api.get("/health/ready").status_code == 200
+    item = upload(api, base, admin, params={"publish": True}).json()
+    assert api.get(metrics, headers=other).json()["queued"] == 0
+    assert api.get(metrics, headers=admin).json()["queued"] == 1
+    drain(item["version_id"])
+    assert api.get(metrics, headers=admin).json()["done"] == 1
+    assert api.patch(base + "?active=false", headers=admin).status_code == 200
+    assert (
+        api.post(
+            base + "/search", headers=customer, json={"question": "refund"}
+        ).status_code
+        == 404
+    )
+    with psycopg.connect(dsn()) as db:
+        digest = hashlib.sha256(admin["Authorization"].split()[1].encode()).hexdigest()
+        db.execute("update rag.credentials set revoked=true where digest=%s", (digest,))
+    assert api.get(metrics, headers=admin).status_code == 403
+
+
+def test_terminal_failure(api):
+    import httpx
+
+    admin, _ = business()
+    base = create(api, admin)
+    item = upload(api, base, admin, params={"publish": True}).json()
+
+    def bad(request):
+        return httpx.Response(200, json={"embeddings": []})
+
+    for _ in range(4):
+        with psycopg.connect(dsn()) as db:
+            db.execute(
+                "update rag.jobs set available_at=now() where version_id=%s",
+                (item["version_id"],),
+            )
+        asyncio.run(
+            process(item["version_id"], handler=bad),
+            loop_factory=asyncio.SelectorEventLoop,
+        )
+    row = api.get(base + "/documents", headers=admin).json()[0]
+    assert row["state"] == row["processing_status"] == "failed"
+    assert row["attempts"] == 4
+    assert not row["is_published"]

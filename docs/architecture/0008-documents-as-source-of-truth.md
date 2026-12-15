@@ -29,4 +29,5 @@ Deleting a document must delete the original and everything derived from it.
 
 ## Implementation status
 
-Not implemented. No documents are accepted or stored.
+Versioned originals, pipeline settings and derived embeddings are stored.
+Unpublishing preserves data. A complete erasure workflow is still required.

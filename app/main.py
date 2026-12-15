@@ -11,9 +11,11 @@ from fastapi import FastAPI
 
 from app.api import health, v1
 from app.api.errors import register_error_handlers
+from app.api.limits import Limits
 from app.core.config import Environment, Settings, load_settings
 from app.core.logging import configure_logging
-from app.providers.models import Models
+from app.ingestion import Pipeline
+from app.providers.models import Models, Space
 from app.providers.ollama import OllamaClient
 from app.repositories.database import database
 
@@ -70,6 +72,9 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         database(settings) as pool,
     ):
         app.state.pool = pool
+        if pool:
+            Space.configured(settings)
+            Pipeline(size=settings.chunk_chars, overlap=settings.overlap_chars)
         ollama_client = OllamaClient(
             base_url=settings.ollama_base_url,
             model=settings.ollama_model,
@@ -125,6 +130,7 @@ def _build_app(settings: Settings) -> FastAPI:
         },
     )
     app.state.settings = settings
+    app.add_middleware(Limits, settings=settings)
     app.state.ready = False
 
     register_error_handlers(app)

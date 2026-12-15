@@ -56,10 +56,14 @@ class Settings(BaseSettings):
     dimensions: int = Field(default=768, ge=1, le=16000)
     generation_provider: Literal["groq", "ollama"] = "groq"
     groq_model: str = "openai/gpt-oss-120b"
-    embedding_rpm: int = Field(default=30, ge=1)
+    embedding_rpm: int = Field(default=8, ge=1)
     generation_rpm: int = Field(default=8, ge=1)
     batch_size: int = Field(default=8, ge=1, le=32)
     hosted_synthetic: bool = False
+    request_rpm: int = Field(default=120, ge=1)
+    storage_url: str | None = Field(default=None, pattern=r"^https://[a-zA-Z0-9.-]+$")
+    storage_key: SecretStr | None = None
+    storage_jwt: SecretStr | None = None
     search_mode: Literal["semantic", "keyword", "hybrid"] = "semantic"
     candidates: int = Field(default=12, ge=1, le=100)
     rrf: int = Field(default=60, ge=1, le=1000)

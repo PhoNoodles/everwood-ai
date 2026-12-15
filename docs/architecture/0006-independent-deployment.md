@@ -36,4 +36,4 @@ functions keep working. Business endpoints live under `/api/v1`.
 ## Implementation status
 
 Partly implemented: a standalone, containerized service with a versioned router.
-Service authentication and application integrations are not implemented.
+Service authentication is implemented. Application integrations remain open.

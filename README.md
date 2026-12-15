@@ -3,12 +3,12 @@
 A self-hosted, multi-tenant Retrieval-Augmented Generation (RAG) platform, in
 early development.
 
-> **Status** — FastAPI supports health checks and direct chat through Ollama.
-> Chat has no authentication, document retrieval or tenant isolation yet.
-> Keep it local and use synthetic inputs.
+> **Local RAG MVP** — Synthetic use only. Run the
+> [local walkthrough](docs/operations.md) to upload a PDF, watch a worker,
+> retrieve sources and test a model switch. Production deployment requires review.
 
-See the [learning workflow](AGENTS.md), [synthetic evaluation cases](evals/README.md)
-and [hosted development plan](docs/architecture/0009-hosted-development.md).
+Start with the [learning guide](docs/learning.md), [measured results](docs/experiments/001-baseline.md)
+and [provider decision](docs/architecture/0009-hosted-development.md).
 
 ## Vision
 
@@ -32,15 +32,16 @@ required.
 - Dockerfile and Docker Compose for local use
 - Tests, linting, formatting and type checking, run locally
 
-### Planned (not implemented)
+- Tenant-bound service keys, restricted roles and row-level security
+- PDF and UTF-8 versions, PostgreSQL jobs and resumable backfills
+- Exact cosine, full-text search, hybrid RRF and optional lexical reranking
+- Cited answers, partial answers, abstention and synthetic evaluation
+- Independent providers with model cutover and rollback
 
-- Business-specific knowledge bases and strict tenant isolation
-- Authentication and authorization
-- Document upload, management and asynchronous processing
-- Configurable embedding generation, semantic and hybrid search
+### Planned
+
 - Self-hosted LLM inference with streaming responses
-- Replaceable embedding and generation models
-- RAG evaluation and benchmarking
+- End-user authentication, quotas and audited deletion
 - Distributed inference across several machines
 - Embeddable chatbot widget
 
@@ -49,15 +50,14 @@ The detailed requirements are in
 
 ## Architecture
 
-The **target** architecture is shown below. Today the API calls Ollama directly.
+The API and worker share durable state. External inference is opt-in.
 
 ```mermaid
 flowchart LR
     web["Your application<br/>(for example, Next.js)"] -. "authenticated HTTPS<br/>(for example, via Cloudflare Tunnel)" .-> api["Everwood AI API<br/>(FastAPI, self-hosted)"]
     api -.-> db[("Supabase<br/>PostgreSQL + pgvector")]
-    api -.-> files[("Supabase Storage")]
     worker["Ingestion worker"] -.-> db
-    worker -.-> files
+    worker -.-> files[("Optional private Supabase Storage archive")]
     worker -.-> embeddings["Embedding provider"]
     api -.-> embeddings
     api -.-> generation["Generation provider"]
@@ -76,10 +76,10 @@ Design decisions and their trade-offs are recorded in
 | Packages | uv | In use |
 | Quality | pytest, Ruff, mypy | In use |
 | Containers | Docker, Docker Compose | In use |
-| Database and vectors | Supabase PostgreSQL, pgvector | Planned |
-| Document storage | Supabase Storage | Planned |
+| Database and vectors | Supabase PostgreSQL, pgvector | Verified locally |
+| Document storage | Private Postgres originals and optional Storage replica | Archive tested with mocks |
 | Generation | Ollama | In use for chat |
-| Hosted development | Gemini Embedding 2 and GPT-OSS 120B on Groq | Planned, synthetic data only |
+| Hosted development | Gemini Embedding 2 and GPT-OSS 120B on Groq | Synthetic smoke verified |
 
 **Why Python 3.14:** it has had a year of patch releases, receives security fixes
 until 2030, and the dependencies here support it. 3.15 was newly released when the
@@ -94,12 +94,12 @@ project started. The version is set in `.python-version`, `pyproject.toml` and t
   Python 3.14 for you)
 - Optional: Docker with the Compose plugin (Docker Desktop on Windows)
 
-Startup and tests need no database, model runtime, GPU or credentials.
-Chat requires a reachable Ollama server and an installed model. Defaults are
+The health-only startup and offline tests need no database, GPU or keys.
+Direct chat requires a reachable Ollama server and an installed model. Defaults are
 `http://localhost:11434` and `qwen3.6:latest`. Inside Docker, localhost refers
 to the container.
 
-## Local development
+## Standalone API without retrieval
 
 Run these from the repository root.
 
@@ -107,7 +107,7 @@ Run these from the repository root.
 
 ```powershell
 uv sync --locked
-Copy-Item .env.example .env        # optional
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 uv run python -m app
 ```
 
@@ -121,7 +121,7 @@ curl.exe http://127.0.0.1:8000/health/ready
 
 ```bash
 uv sync --locked
-cp .env.example .env               # optional
+test -f .env || cp .env.example .env
 uv run python -m app
 ```
 
@@ -177,7 +177,8 @@ spelling.
 | `EVERWOOD_PORT` | `8000` | Listen port for `python -m app` |
 | `EVERWOOD_PUBLISHED_PORT` | `8000` | Docker Compose only: port on your machine |
 
-Compose passes through the name, environment and log level only.
+See [.env.example](.env.example) and [operations](docs/operations.md) for model
+settings and the two distinct Compose logins.
 
 ### Logging
 
@@ -208,8 +209,9 @@ FastAPI's built-in OpenTelemetry instrumentation is switched off.
 | `GET /health/ready` | `200 {"status":"ready"}` | Startup has completed |
 | `POST /api/v1/chat` | `200 {"response_message":"..."}` | Send `{"request_message":"Hello"}` to Ollama |
 
-`/health/ready` returns `503` while the application is not ready. It checks no
-external services, so it can succeed while Ollama is offline.
+`/health/ready` checks startup and the database if configured. It does not
+probe inference services. [RAG routes and scopes](docs/operations.md) use
+`/api/v1/bases`. Direct chat requires admin access in RAG or production mode.
 
 Errors have this shape. `details` is filled in for validation errors only.
 Submitted values are not repeated, but field names, including unknown keys sent by
@@ -223,7 +225,7 @@ While the server runs, interactive documentation is at `/docs` and `/redoc`, and
 the schema is at `/openapi.json`. The two documentation pages load their scripts
 from a public CDN.
 
-There is **no authentication**. Do not expose this service to an untrusted network.
+Keep the service private. Never ship service tokens to a browser.
 
 ## Quality checks
 
@@ -236,8 +238,8 @@ uv run mypy app                # type checking
 docker compose build           # image build
 ```
 
-Tests run in-process and need no network, credentials, Ollama or GPU. There is no
-CI pipeline yet, so run these before proposing a change.
+The default suite runs offline. Also run the [database checks](docs/operations.md)
+against a disposable local instance before merging changes. No CI is configured.
 
 ## Project structure
 
@@ -248,8 +250,13 @@ app/
   api/
     errors.py        error format and exception handlers
     health.py        unversioned health endpoints
-    v1/              versioned chat API
-  providers/         Ollama generation client
+    v1/              KBs, versions, search, chat, metrics and migration
+  providers/         Ollama, Gemini and Groq adapters
+  repositories/      restricted transactions and scoped retrieval
+  worker.py          durable queue consumer
+  ingestion.py       extraction and chunking
+  ranking.py         retrieval orchestration and scoring
+  grounding.py       answer and citation validation
   core/
     config.py        settings
     logging.py       log formatting and redaction
@@ -258,6 +265,8 @@ tests/
   integration/       the assembled application, in-process
 docs/architecture/   decision records and future requirements
 evals/               synthetic cases and evaluation protocol
+checks/              opt-in database checks, demo and experiments
+supabase/migrations/ original schema and additive RAG migrations
 ```
 
 Directories for later phases are created when they have code:
@@ -266,8 +275,6 @@ Directories for later phases are created when they have code:
 |---|---|
 | `app/models/` | Domain models |
 | `app/services/` | Business logic |
-| `app/repositories/` | Data access, always tenant-scoped |
-| `app/workers/` | Background document processing |
 | `examples/` | Integration examples |
 
 ## Contributing

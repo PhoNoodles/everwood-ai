@@ -16,11 +16,12 @@ def dsn() -> str:
     return value
 
 
-def initialize() -> None:
-    with psycopg.connect(dsn()) as db:
+def initialize(url: str | None = None, output: Path = Path(".env.mvp-test")) -> None:
+    original = url or dsn()
+    with psycopg.connect(original) as db:
         for path in sorted(Path("supabase/migrations").glob("*.sql")):
             db.execute(path.read_text(encoding="utf-8-sig"))
-        with Path(".env.mvp-test").open("a", encoding="utf8") as f:
+        with output.open("a", encoding="utf8") as f:
             for role in ("everwood_api", "everwood_worker"):
                 secret = token_hex(32)
                 db.execute(
@@ -28,7 +29,7 @@ def initialize() -> None:
                         sql.Identifier(role), sql.Literal(secret)
                     )
                 )
-                value = make_conninfo(dsn(), user=role, password=secret)
+                value = make_conninfo(original, user=role, password=secret)
                 print(f"{role}='{value}'", file=f)
 
 

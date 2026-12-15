@@ -63,7 +63,7 @@ documents, business data, database exports or model weights. Use synthetic data 
 tests and examples. If a secret is committed, revoke it; deleting the commit is
 not enough.
 
-## Database work (future)
+## Database work
 
 Use the Supabase CLI first, and explain any exception. Never develop or test
 against a production database.

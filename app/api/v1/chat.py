@@ -1,6 +1,8 @@
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from app.api.v1.knowledge import authenticate, bearer
+from app.core.config import Environment
 from app.providers.ollama import (
     OllamaClient,
     OllamaResponseError,
@@ -12,7 +14,7 @@ router = APIRouter(tags=["chat"])
 
 
 class ChatRequest(BaseModel):
-    request_message: str
+    request_message: str = Field(min_length=1, max_length=4000)
 
 
 class ChatResponse(BaseModel):
@@ -21,6 +23,15 @@ class ChatResponse(BaseModel):
 
 @router.post("/chat")
 async def chat(body: ChatRequest, request: Request) -> ChatResponse:
+    if (
+        request.app.state.pool
+        or request.app.state.settings.environment is Environment.PRODUCTION
+    ):
+        auth = await bearer(request)
+        if not auth:
+            raise HTTPException(401, "Authentication required")
+        async with authenticate(request, auth).transaction(admin=True):
+            pass
     ollama_client: OllamaClient = request.app.state.ollama_client
     try:
         answer = await ollama_client.generate_answer(question=body.request_message)

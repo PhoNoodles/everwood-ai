@@ -33,4 +33,7 @@ fail to get it. History, usage limits and caches are tenant-scoped too.
 
 ## Implementation status
 
-Not implemented. There is no authentication, tenant model or data access.
+Restricted API login and tenant service keys implemented. The original schema
+derives ownership through foreign keys, so RLS follows the parent chain.
+The separate trusted worker can process jobs across tenants. End-user login
+and browser delegation remain outside the MVP.

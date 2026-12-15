@@ -1,18 +1,19 @@
 # Architecture
 
 Architecture Decision Records (ADRs) capture why the system is shaped as it is.
-Most describe decisions that **are not built yet**; check each record's status.
+Each record separates the original intent from current implementation status.
 
 | ADR | Decision | Implementation |
 |---|---|---|
 | [0001](0001-python-and-fastapi.md) | Python and FastAPI | Partly implemented |
-| [0002](0002-supabase-postgresql-and-pgvector.md) | Supabase PostgreSQL and pgvector | Not implemented |
+| [0002](0002-supabase-postgresql-and-pgvector.md) | Supabase PostgreSQL and pgvector | Local database verified |
 | [0003](0003-ollama-self-hosted-inference.md) | Ollama and self-hosted inference | Local chat implemented, amended by 0009 |
-| [0004](0004-multi-tenancy-and-isolation.md) | Multi-tenancy and tenant isolation | Not implemented |
-| [0005](0005-asynchronous-document-ingestion.md) | Asynchronous document ingestion | Not implemented |
+| [0004](0004-multi-tenancy-and-isolation.md) | Multi-tenancy and tenant isolation | Service tokens and RLS |
+| [0005](0005-asynchronous-document-ingestion.md) | Asynchronous document ingestion | Leased batch worker |
 | [0006](0006-independent-deployment.md) | Independent deployment | Partly implemented |
-| [0007](0007-replaceable-models-and-vector-storage.md) | Replaceable models and vector storage | Not implemented |
-| [0008](0008-documents-as-source-of-truth.md) | Documents as the source of truth | Not implemented |
-| [0009](0009-hosted-development.md) | Independent providers for synthetic development | Planned |
+| [0007](0007-replaceable-models-and-vector-storage.md) | Replaceable models and vector storage | Provider selection and migration |
+| [0008](0008-documents-as-source-of-truth.md) | Documents as the source of truth | Originals retained |
+| [0009](0009-hosted-development.md) | Independent providers for synthetic development | Live synthetic run |
+| [0010](0010-mvp.md) | MVP implementation and limitations | Local verification |
 
 See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](future-requirements.md).

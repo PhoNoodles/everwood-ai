@@ -150,6 +150,8 @@ def configure_logging(level: LogLevel, *, include_exception_messages: bool) -> N
             root.removeHandler(existing)
     root.addHandler(handler)
     root.setLevel(level.value)
+    for name in ("httpx", "httpx2", "httpcore", "psycopg", "psycopg.pool", "pypdf"):
+        logging.getLogger(name).setLevel(logging.CRITICAL + 1)
 
     for name in _UVICORN_LOGGERS:
         logger = logging.getLogger(name)

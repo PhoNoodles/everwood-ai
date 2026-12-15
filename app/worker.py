@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.ingestion import Parts, Pipeline, split
 from app.providers.models import Models, Space
 from app.repositories.database import Connection, Pool, Row, database, one
+from app.storage import archive
 
 
 class LostLease(Exception):
@@ -89,11 +90,19 @@ class Worker:
         async with self.pool.connection() as db:
             source = await one(
                 db,
-                """select v.pipeline,v.mime_type,o.content
+                """select v.pipeline,v.mime_type,o.content,v.file_hash,v.storage_path
             from rag.originals o join document_versions v on v.id=o.version_id
             where v.id=%s""",
                 (job["version_id"],),
             )
+        await archive(
+            self.models.settings,
+            self.models.embedding.client,
+            source["storage_path"],
+            bytes(source["content"]),
+            source["mime_type"],
+            source["file_hash"],
+        )
         chunks = await asyncio.to_thread(
             split,
             bytes(source["content"]),

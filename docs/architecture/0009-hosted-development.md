@@ -42,5 +42,4 @@ deleted content. Never mix scores from incompatible spaces.
 
 ## Implementation status
 
-Development policy accepted. Hosted access has not been tested. Provider
-interfaces, dimensions, storage layout and migration mechanics remain open.
+Implemented and exercised with synthetic documents. See [the first experiment](../experiments/001-baseline.md).

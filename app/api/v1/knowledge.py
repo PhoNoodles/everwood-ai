@@ -45,7 +45,12 @@ async def register(db: Connection, space: Space) -> UUID:
 async def create_base(body: BaseInput, request: Request, access: Identity) -> Row:
     try:
         async with access.transaction(admin=True) as (db, tenant):
-            model = await register(db, Space.configured(request.app.state.settings))
+            settings = request.app.state.settings
+            if settings.embedding_provider == "gemini" and not (
+                settings.hosted_synthetic and settings.gemini_key
+            ):
+                raise HTTPException(503, "Hosted embedding is disabled")
+            model = await register(db, Space.configured(settings))
             return await one(
                 db,
                 """insert into knowledge_bases(tenant_id,name,audience,model_id)
