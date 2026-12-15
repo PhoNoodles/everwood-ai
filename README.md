@@ -7,7 +7,8 @@ early development.
 > [local walkthrough](docs/operations.md) to upload a PDF, watch a worker,
 > retrieve sources and test a model switch. Production deployment requires review.
 
-Start with the [learning guide](docs/learning.md), [measured results](docs/experiments/001-baseline.md)
+Start with the [learning guide](docs/learning.md), [progress tracker](docs/progress.md),
+[experiment index](docs/experiments/README.md)
 and [provider decision](docs/architecture/0009-hosted-development.md).
 
 ## Vision

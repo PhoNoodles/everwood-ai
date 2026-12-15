@@ -74,22 +74,49 @@ def percentiles(times):
     ]
 
 
-def run(hosted):
-    source = json.loads(Path("evals/cases.json").read_text())
+def run(
+    hosted,
+    *,
+    holdout=False,
+    mode="hybrid",
+    dimensions=None,
+    tag="",
+    retrieval_only=False,
+):
+    dataset = "holdout" if holdout else "cases"
+    source = json.loads(Path(f"evals/{dataset}.json").read_text(encoding="utf8"))
     s = Settings(
         database_url=settings().database_url,
         hosted_synthetic=hosted,
         embedding_provider="gemini" if hosted else "ollama",
         embedding_model="gemini-embedding-2" if hosted else "all-minilm:latest",
-        dimensions=768 if hosted else 384,
+        dimensions=dimensions or (768 if hosted else 384),
+        storage_url=None,
+        storage_key=None,
+        storage_jwt=None,
         batch_size=16,
         embedding_rpm=10,
         generation_rpm=8,
         generation_provider="groq",
         log_level=LogLevel.WARNING,
     )
-    report = {"hosted": hosted, "cases": [], "answers": []}
-    path = Path("evals/results") / ("hosted.json" if hosted else "local.json")
+    report = {
+        "hosted": hosted,
+        "cases": [],
+        "answers": [],
+        "dataset": dataset,
+        "answer_mode": mode,
+        "dimensions": s.dimensions,
+    }
+    label = "hosted" if hosted else "local"
+    if tag and not tag.isalnum():
+        raise ValueError("Use an alphanumeric run name")
+    path = (
+        Path("evals/results")
+        / f"{label}-{dataset}-{mode}-{s.dimensions}-{tag or time.time_ns()}.json"
+    )
+    if path.exists():
+        raise FileExistsError("Use a new run name")
     path.parent.mkdir(exist_ok=True)
 
     def save():
@@ -111,9 +138,13 @@ def run(hosted):
         report["preload_seconds"] = round(time.perf_counter() - started, 3)
         report["embedding_usage"] = dict(models.embedding.metrics)
         api.app.state.models = models
-        users = {t: business() for t in ("alder", "birch")}
+        users = {
+            t: business() for t in sorted({d["tenant"] for d in source["documents"]})
+        }
         bases = {t: create(api, u[0]) for t, u in users.items()}
-        internal = create(api, users["alder"][0], "internal")
+        internal = (
+            create(api, users["alder"][0], "internal") if source["excluded"] else None
+        )
         versions = {}
         names = {}
         began = time.perf_counter()
@@ -182,8 +213,13 @@ def run(hosted):
         }
         save()
         print(report["metrics"], flush=True)
-        if hosted:
-            for i in (0, 3, 4, 6, 7, 9, 11, 12, 15):
+        if hosted and not retrieval_only:
+            indices = (
+                range(len(source["cases"]))
+                if holdout
+                else (0, 3, 4, 6, 7, 9, 11, 12, 15)
+            )
+            for i in indices:
                 c = source["cases"][i]
                 t = c["tenant"]
                 await_gate = models.generation.gate.next - time.monotonic()
@@ -193,10 +229,15 @@ def run(hosted):
                 r = api.post(
                     bases[t] + "/chat",
                     headers=users[t][1],
-                    json={"question": c["question"], "k": 2, "mode": "hybrid"},
+                    json={"question": c["question"], "k": 2, "mode": mode},
                 )
                 r.raise_for_status()
                 a = r.json()
+                if any(
+                    versions[h["version"]] not in report["cases"][i][mode]
+                    for h in a["sources"]
+                ):
+                    raise RuntimeError("Unexpected citation")
                 report["answers"].append(
                     [
                         i,
@@ -215,8 +256,13 @@ def run(hosted):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--hosted", action="store_true")
+    parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--mode", choices=["hybrid", "semantic"], default="hybrid")
+    parser.add_argument("--tag", default="")
+    parser.add_argument("--dimensions", type=int)
+    parser.add_argument("--retrieval-only", action="store_true")
     try:
-        run(parser.parse_args().hosted)
+        run(**vars(parser.parse_args()))
     except Exception as exc:
         print(type(exc).__name__, exc.__traceback__.tb_next.tb_lineno)
         sys.exit(1)

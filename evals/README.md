@@ -35,3 +35,11 @@ in `docs/experiments/` with the hypothesis, reproduction command, settings,
 results, failure examples, limitations, interpretation and next decision.
 Link resulting decisions to the relevant ADR. See the
 [first comparison](../docs/experiments/001-baseline.md).
+
+[The holdout](holdout.json) covers three businesses absent from the original
+workshop set. Keep these questions and labels out of prompt development.
+Once results are inspected this split is a regression set. Prepare new blinded
+examples before claiming generalization. Run checks.experiment with --holdout
+and --mode semantic. Use --hosted only with explicit synthetic authorization.
+Use --retrieval-only to omit generation. Results have unique names under
+evals/results. An explicit alphanumeric --tag prevents accidental overwrite.

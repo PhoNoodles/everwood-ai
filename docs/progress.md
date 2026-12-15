@@ -1,0 +1,14 @@
+# Development tracker
+
+The [learning guide](learning.md) covers the original MVP. Continue in order
+using the [experiment index](experiments/README.md) and the current notes here.
+
+| Area | Implemented | Remaining work |
+|---|---|---|
+| Answer quality | Paired runs on workshops and held-out industries, stronger evidence checks | Broader attribution and false refusals |
+| Data lifecycle | Unpublish without losing originals | Withdrawal, restoration and audited erasure |
+| Retrieval | Semantic default, three alternatives | Window and dimension sweeps |
+| Operations | Local Docker, RLS and queue metrics | Tenant usage, load, restore and integration contract |
+
+Do not treat individual demonstrations or small evaluation sets as production
+assurance. Make future deployment decisions separately.
