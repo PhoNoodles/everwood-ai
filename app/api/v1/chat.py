@@ -9,6 +9,7 @@ from app.providers.ollama import (
     OllamaTimeoutError,
     OllamaUnavailableError,
 )
+from app.repositories.usage import api_account
 
 router = APIRouter(tags=["chat"])
 
@@ -30,8 +31,12 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         auth = await bearer(request)
         if not auth:
             raise HTTPException(401, "Authentication required")
-        async with authenticate(request, auth).transaction(admin=True):
-            pass
+        async with api_account(authenticate(request, auth), "direct", admin=True):
+            return await direct(body, request)
+    return await direct(body, request)
+
+
+async def direct(body: ChatRequest, request: Request) -> ChatResponse:
     ollama_client: OllamaClient = request.app.state.ollama_client
     try:
         answer = await ollama_client.generate_answer(question=body.request_message)

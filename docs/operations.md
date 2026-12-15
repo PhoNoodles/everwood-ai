@@ -224,3 +224,11 @@ withdraws immediately. Append /restore with POST before 30 days to recover
 unpublished, or /history with GET for the admin audit. Verify a private
 Storage worker can remove only the expected objects. Monitor overdue rows
 and deferred sweeps. Retention also applies to restored backups before reuse.
+
+## Usage and load shedding
+
+Apply the usage migration to the shared database before upgrading both
+processes. See [the limits and operator SQL](architecture/0012-usage.md).
+Provider defaults are engineering settings, not verified account entitlements.
+Use direct logins as documented. Session identity distinguishes workers.
+Monitor expired reservations and delayed ingestion alongside provider invoices.

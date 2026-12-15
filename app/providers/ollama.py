@@ -1,6 +1,8 @@
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from app.repositories.usage import Limited, Usage, current, track
+
 
 class OllamaUnavailableError(Exception):
     """Raised when the Ollama server cannot be reached."""
@@ -46,6 +48,10 @@ class OllamaClient:
         self.think = think
 
     async def generate_answer(self, question: str, *, system: str = "") -> str:
+        async with track("generate", "ollama", self.model) as usage:
+            return await self._generate(question, system, usage)
+
+    async def _generate(self, question: str, system: str, usage: Usage) -> str:
         payload = {
             "model": self.model,
             "messages": [
@@ -73,6 +79,9 @@ class OllamaClient:
 
         try:
             response = await self.client.post(url, json=payload)
+            usage.response(response)
+            if usage.cooldown and current.get():
+                raise Limited(usage.cooldown, True)
             response.raise_for_status()
         except httpx.ConnectError as error:
             raise OllamaUnavailableError("Ollama is unavailable") from error

@@ -15,6 +15,7 @@ from app.core.logging import configure_logging
 from app.ingestion import Parts, Pipeline, extract
 from app.providers.models import Models, Space
 from app.repositories.database import Connection, Pool, Row, database, one
+from app.repositories.usage import Limited, Scope, account
 from app.retention import sweep
 from app.storage import archive
 
@@ -34,7 +35,7 @@ class Worker:
                 await db.execute(
                     """
                 with candidate as (
-                  select j.id from rag.jobs j
+                  select j.id,k.tenant_id from rag.jobs j
                   join document_versions v on v.id=j.version_id
                   join documents d on d.id=v.document_id
                   join knowledge_bases k on k.id=d.knowledge_base_id
@@ -48,7 +49,7 @@ class Worker:
                 )
                 update rag.jobs j set state='leased', fence=fence+1,
                 available_at=now()+interval '180 seconds', attempts=attempts+1
-                from candidate c where c.id=j.id returning j.*
+                from candidate c where c.id=j.id returning j.*,c.tenant_id
             """,
                     (version, version),
                 )
@@ -242,12 +243,23 @@ class Worker:
         if not job:
             return False
         try:
-            if job["attempts"] > 4:
-                await self.fail(job)
-            elif job["kind"] == "ingest" and not job["total"]:
-                await self.prepare(job)
-            else:
-                await self.batch(job)
+            scope = Scope(self.pool, job["tenant_id"], retry=job["attempts"] > 1)
+            async with account(scope, job["kind"]):
+                if job["attempts"] > 4:
+                    await self.fail(job)
+                elif job["kind"] == "ingest" and not job["total"]:
+                    await self.prepare(job)
+                else:
+                    await self.batch(job)
+        except Limited as limit:
+            async with self.pool.connection() as db:
+                await db.execute(
+                    """update rag.jobs set state='queued',
+                    attempts=attempts-1,available_at=now()+make_interval(secs=>%s)
+                    where id=%s and fence=%s and state='leased'
+                    and available_at>clock_timestamp()""",
+                    (limit.wait, job["id"], job["fence"]),
+                )
         except LostLease:
             return True
         except Exception as exc:

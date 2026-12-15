@@ -24,6 +24,7 @@ from app.providers.ollama import (
     OllamaTimeoutError,
     OllamaUnavailableError,
 )
+from app.repositories.usage import Limited, current, track
 
 
 class ModelError(Exception):
@@ -112,14 +113,29 @@ class Transport:
         self.metrics: Counter[str] = Counter()
 
     async def post(
-        self, url: str, data: dict[str, Any], headers: dict[str, str]
+        self,
+        url: str,
+        data: dict[str, Any],
+        headers: dict[str, str],
+        *,
+        provider: str = "groq",
+        model: str = "unknown",
+        operation: str = "generate",
     ) -> bytes:
         for attempt in range(3):
             await self.gate.wait()
             self.metrics["requests"] += 1
             delay = float(2**attempt)
             try:
-                r = await self.client.post(url, json=data, headers=headers, timeout=45)
+                async with track(
+                    operation, provider, model, retry=attempt > 0
+                ) as usage:
+                    r = await self.client.post(
+                        url, json=data, headers=headers, timeout=45
+                    )
+                    usage.response(r)
+                    if usage.cooldown and current.get():
+                        raise Limited(usage.cooldown, True)
                 if r.status_code == 200:
                     return r.content
                 if r.status_code not in (408, 429, 500, 502, 503, 504):
@@ -182,6 +198,9 @@ class Encoder(EmbeddingProvider):
                     f"https://generativelanguage.googleapis.com/v1beta/{model}:batchEmbedContents",
                     {"requests": requests},
                     {"x-goog-api-key": credential(self.s, self.s.gemini_key)},
+                    provider=m.provider,
+                    model=m.model,
+                    operation="embed_query" if query else "embed_documents",
                 )
                 vectors = [e.values for e in Gemini.model_validate_json(raw).embeddings]
             else:
@@ -194,6 +213,9 @@ class Encoder(EmbeddingProvider):
                         "truncate": False,
                     },
                     {},
+                    provider=m.provider,
+                    model=m.model,
+                    operation="embed_query" if query else "embed_documents",
                 )
                 response = Local.model_validate_json(raw)
                 self.transport.metrics["input_tokens"] += response.prompt_eval_count
@@ -227,6 +249,7 @@ class GroqClient:
                 "max_completion_tokens": 2048,
             },
             {"Authorization": "Bearer " + credential(self.s, self.s.groq_key)},
+            model=self.s.groq_model,
         )
         try:
             result = Completion.model_validate_json(raw)

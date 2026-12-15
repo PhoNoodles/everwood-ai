@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.providers.models import Space
 from app.repositories.database import Access, Connection, Row, one
+from app.repositories.usage import api_account
 
 router = APIRouter(prefix="/bases", tags=["knowledge"])
 bearer = HTTPBearer()
@@ -22,7 +24,24 @@ def authenticate(
     return Access(request.app.state.pool, auth.credentials)
 
 
-type Identity = Annotated[Access, Depends(authenticate)]
+async def authorized(
+    request: Request, access: Annotated[Access, Depends(authenticate)]
+) -> AsyncIterator[Access]:
+    name = request.scope["route"].name
+    if name in ("usage", "metrics"):
+        yield access
+        return
+    operation = {
+        "grounded_chat": "chat",
+        "search": "search",
+        "upload": "upload",
+        "switch": "migration",
+    }.get(name, "manage")
+    async with api_account(access, operation):
+        yield access
+
+
+type Identity = Annotated[Access, Depends(authorized, scope="function")]
 
 
 class BaseInput(BaseModel):

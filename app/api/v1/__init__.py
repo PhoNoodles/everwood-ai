@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.errors import ErrorResponse
-from app.api.v1 import chat, documents, knowledge, migration, search
+from app.api.v1 import chat, documents, knowledge, migration, search, usage
 from app.api.v1.knowledge import Identity
 from app.repositories.database import Row, one
 
@@ -17,6 +17,7 @@ router.include_router(knowledge.router)
 router.include_router(documents.router)
 router.include_router(search.router)
 router.include_router(migration.router)
+router.include_router(usage.router)
 
 
 @router.get("/metrics", tags=["operations"])
