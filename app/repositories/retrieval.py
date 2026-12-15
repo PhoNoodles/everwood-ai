@@ -46,8 +46,10 @@ with allowed as materialized (
  join documents d on d.knowledge_base_id=k.id
  join document_versions v on v.id=d.active_version_id and v.document_id=d.id
  join rag.chunks c on c.version_id=v.id
- join rag.embeddings e on e.chunk_id=c.id and e.model_id=k.model_id
- where k.tenant_id=%s and k.id=%s and k.is_active and k.model_id=%s
+ join rag.embeddings e on e.chunk_id=c.id
+ where k.tenant_id=%s and k.id=%s and k.is_active and e.model_id=%s
+ and (e.model_id in (k.model_id,k.previous_id)
+      or (k.tenant_id=rag.scope(true) and e.model_id=k.target_id))
  and (k.audience='customer' or k.tenant_id=rag.scope(true))
  and d.is_published and v.processing_status='ready'
 )

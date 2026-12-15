@@ -309,3 +309,53 @@ def test_rank(api, mode):
     assert len({h["chunk"] for h in hits}) == len(hits)
     if mode == "keyword":
         assert len(hits) == 1
+
+
+def test_model_migration(api):
+    import httpx
+
+    from app.providers.models import Models
+
+    admin, customer = business()
+    api.app.state.models = Models(
+        settings(), httpx.AsyncClient(transport=httpx.MockTransport(fake))
+    )
+    base = create(api, admin)
+    url = base + "/migration"
+    first = upload(api, base, admin, params={"publish": True}).json()
+    drain(first["version_id"])
+    target = {
+        "provider": "ollama",
+        "model": "synthetic",
+        "dimensions": 3,
+        "revision": "test",
+    }
+    assert api.post(url, headers=customer, json=target).status_code == 403
+    assert api.post(url, headers=business()[0], json=target).status_code == 404
+    model = api.post(url, headers=admin, json=target).json()["target_id"]
+    body = {
+        "expected": model,
+        "probes": [{"question": "refund", "document": first["document_id"]}],
+    }
+    assert api.post(url + "/switch", headers=admin, json=body).status_code == 409
+    assert api.post(
+        base + "/search", headers=customer, json={"question": "refund"}
+    ).json()
+    drain(first["version_id"])
+    update = upload(
+        api, base, admin, b"Refund next week", {"document": first["document_id"]}
+    ).json()
+    assert api.post(url + "/switch", headers=admin, json=body).status_code == 409
+    drain(update["version_id"])
+    bad = {
+        "expected": model,
+        "probes": [{"question": "refund", "document": str(uuid4())}],
+    }
+    assert api.post(url + "/switch", headers=admin, json=bad).status_code == 409
+    result = api.post(url + "/switch", headers=admin, json=body).json()
+    assert result["model_id"] == model
+    body.update(expected=result["previous_id"], rollback=True)
+    assert (
+        api.post(url + "/switch", headers=admin, json=body).json()["model_id"]
+        == body["expected"]
+    )
