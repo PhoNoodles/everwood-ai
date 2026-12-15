@@ -92,3 +92,75 @@ def test_upload(api):
     assert first.status_code == 202
     assert upload(api, base, admin).json()["duplicate"]
     assert api.get(base + "/documents", headers=admin).json()[0]["state"] == "queued"
+
+
+def fake(request):
+    import json
+
+    import httpx
+
+    body = json.loads(request.content)
+    return httpx.Response(
+        200,
+        json={
+            "embeddings": [
+                [1.0] + [0.0] * (body["dimensions"] - 1) for _ in body["input"]
+            ]
+        },
+    )
+
+
+async def process(version, recover=False, handler=fake):
+    import httpx
+
+    from app.providers.models import Models
+    from app.repositories.database import database
+    from app.worker import LostLease, Worker
+
+    s = settings("everwood_worker")
+    async with (
+        database(s, "everwood_worker") as pool,
+        httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client,
+    ):
+        worker = Worker(pool, Models(s, client))
+        if recover:
+            jobs = await asyncio.gather(worker.claim(version), worker.claim(version))
+            assert jobs.count(None) == 1
+            old = next(j for j in jobs if j)
+            async with pool.connection() as db:
+                await db.execute(
+                    "update rag.jobs set available_at=now() where id=%s", (old["id"],)
+                )
+            assert await worker.step(version)
+            with pytest.raises(LostLease):
+                await worker.fail(old)
+        for _ in range(10):
+            if not await worker.step(version):
+                return
+        pytest.fail("Work did not converge")
+
+
+def drain(version, recover=False):
+    asyncio.run(process(version, recover), loop_factory=asyncio.SelectorEventLoop)
+
+
+def test_lease(api):
+    admin, _ = business()
+    base = create(api, admin)
+    first = upload(api, base, admin, b"x " * 4000, {"publish": True}).json()
+    drain(first["version_id"], True)
+    result = api.get(base + "/documents", headers=admin).json()[0]
+    assert result["completed"] == result["total"] > 8
+    assert result["is_published"]
+    new = upload(
+        api, base, admin, b"Changed", {"document": first["document_id"]}
+    ).json()
+    assert (
+        api.get(base + "/documents", headers=admin).json()[0]["active_version_id"]
+        == first["version_id"]
+    )
+    drain(new["version_id"])
+    assert (
+        api.get(base + "/documents", headers=admin).json()[0]["active_version_id"]
+        == new["version_id"]
+    )
