@@ -45,7 +45,7 @@ class OllamaClient:
         self.keep_alive = keep_alive
         self.think = think
 
-    async def generate_answer(self, question: str) -> str:
+    async def generate_answer(self, question: str, *, system: str = "") -> str:
         payload = {
             "model": self.model,
             "messages": [
@@ -63,6 +63,12 @@ class OllamaClient:
             },
         }
 
+        if system:
+            payload["messages"] = [
+                {"role": "system", "content": system},
+                {"role": "user", "content": question},
+            ]
+            payload["format"] = "json"
         url = f"{self.base_url}/api/chat"
 
         try:
@@ -82,4 +88,6 @@ class OllamaClient:
         except ValidationError as error:
             raise OllamaResponseError("Ollama returned an invalid response") from error
 
+        if not result.done or not result.message.content.strip():
+            raise OllamaResponseError("Incomplete generation")
         return result.message.content

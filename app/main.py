@@ -13,6 +13,7 @@ from app.api import health, v1
 from app.api.errors import register_error_handlers
 from app.core.config import Environment, Settings, load_settings
 from app.core.logging import configure_logging
+from app.providers.models import Models
 from app.providers.ollama import OllamaClient
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         )
 
         app.state.ollama_client = ollama_client
+        app.state.models = Models(settings, http_client, ollama_client)
         app.state.ready = True
 
         logger.info("Application started")

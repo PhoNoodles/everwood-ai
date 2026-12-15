@@ -1,8 +1,9 @@
 """Application settings, read from environment variables and an optional `.env`."""
 
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_core import ErrorDetails
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -46,6 +47,19 @@ class Settings(BaseSettings):
     log_level: LogLevel = LogLevel.INFO
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
+    database_url: SecretStr | None = None
+    gemini_key: SecretStr | None = None
+    groq_key: SecretStr | None = None
+    embedding_provider: Literal["gemini", "ollama"] = "gemini"
+    embedding_model: str = "gemini-embedding-2"
+    embedding_revision: str = "alias-1"
+    dimensions: int = Field(default=768, ge=1, le=16000)
+    generation_provider: Literal["groq", "ollama"] = "groq"
+    groq_model: str = "openai/gpt-oss-120b"
+    embedding_rpm: int = Field(default=30, ge=1)
+    generation_rpm: int = Field(default=20, ge=1)
+    batch_size: int = Field(default=8, ge=1, le=32)
+    hosted_synthetic: bool = False
     ollama_base_url: str = Field(
         default="http://localhost:11434",
         min_length=1,

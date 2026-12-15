@@ -15,4 +15,4 @@ Most describe decisions that **are not built yet**; check each record's status.
 | [0008](0008-documents-as-source-of-truth.md) | Documents as the source of truth | Not implemented |
 | [0009](0009-hosted-development.md) | Independent providers for synthetic development | Planned |
 
-See also [future requirements](future-requirements.md).
+See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](future-requirements.md).
