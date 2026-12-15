@@ -42,7 +42,7 @@ required.
 ### Planned
 
 - Self-hosted LLM inference with streaming responses
-- End-user authentication, quotas and audited deletion
+- End-user authentication and billing
 - Distributed inference across several machines
 - Embeddable chatbot widget
 

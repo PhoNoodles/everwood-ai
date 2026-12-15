@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
@@ -11,9 +12,10 @@ import httpx
 
 from app.core.config import load_settings
 from app.core.logging import configure_logging
-from app.ingestion import Parts, Pipeline, split
+from app.ingestion import Parts, Pipeline, extract
 from app.providers.models import Models, Space
 from app.repositories.database import Connection, Pool, Row, database, one
+from app.retention import sweep
 from app.storage import archive
 
 
@@ -38,6 +40,7 @@ class Worker:
                   join knowledge_bases k on k.id=d.knowledge_base_id
                   join tenants t on t.id=k.tenant_id
                   where t.is_active and k.is_active and j.available_at<=now()
+                  and d.withdrawn_at is null
                   and j.state in ('leased','queued')
                   and (%s::uuid is null or j.version_id=%s)
                   order by j.priority desc,j.available_at,j.id
@@ -58,7 +61,11 @@ class Worker:
                 await db.execute(
                     """select id from rag.jobs
                 where id=%s and fence=%s and state='leased'
-                and available_at>clock_timestamp() for update""",
+                and available_at>clock_timestamp() and exists(
+                   select from document_versions v
+                   join documents d on d.id=v.document_id
+                   where v.id=jobs.version_id and d.withdrawn_at is null)
+                for update""",
                     (job["id"], job["fence"]),
                 )
             ).fetchone()
@@ -87,7 +94,7 @@ class Worker:
                 )
 
     async def prepare(self, job: Row) -> None:
-        async with self.pool.connection() as db:
+        async with self.fenced(job) as db:
             source = await one(
                 db,
                 """select v.pipeline,v.mime_type,o.content,v.file_hash,v.storage_path
@@ -95,6 +102,17 @@ class Worker:
             where v.id=%s""",
                 (job["version_id"],),
             )
+            if self.models.settings.storage_url:
+                await one(
+                    db,
+                    """update document_versions set archive_origin=%s
+                  where id=%s and archive_origin in ('',%s) returning id""",
+                    (
+                        self.models.settings.storage_url,
+                        job["version_id"],
+                        self.models.settings.storage_url,
+                    ),
+                )
         await archive(
             self.models.settings,
             self.models.embedding.client,
@@ -104,7 +122,7 @@ class Worker:
             source["file_hash"],
         )
         chunks = await asyncio.to_thread(
-            split,
+            extract,
             bytes(source["content"]),
             source["mime_type"],
             Pipeline.model_validate(source["pipeline"]),
@@ -195,7 +213,8 @@ class Worker:
             """select k.*,d.id as doc,v.version_number
             from knowledge_bases k join documents d on d.knowledge_base_id=k.id
             join document_versions v on v.document_id=d.id
-            where v.id=%s and k.model_id=%s for update of k""",
+            where v.id=%s and k.model_id=%s and d.withdrawn_at is null
+            for update of k""",
             (version, job["model_id"]),
         )
         await db.execute(
@@ -247,7 +266,16 @@ async def run() -> None:
         if pool is None:
             raise RuntimeError("Worker database required")
         worker = Worker(pool, Models(s, client))
+        next_sweep = 0.0
         while True:
+            if time.monotonic() >= next_sweep:
+                try:
+                    await sweep(pool, s, client)
+                except Exception as exc:
+                    logging.getLogger(__name__).error(
+                        "Retention deferred (%s)", type(exc).__name__
+                    )
+                next_sweep = time.monotonic() + 60
             if not await worker.step():
                 await asyncio.sleep(1)
 

@@ -6,7 +6,7 @@ using the [experiment index](experiments/README.md) and the current notes here.
 | Area | Implemented | Remaining work |
 |---|---|---|
 | Answer quality | Paired runs on workshops and held-out industries, stronger evidence checks | Broader attribution and false refusals |
-| Data lifecycle | Unpublish without losing originals | Withdrawal, restoration and audited erasure |
+| Data lifecycle | [Withdrawal, recovery, audited purge and bounded PDF parsing](architecture/0011-retention.md) | Reconcile legacy replicas and test staging Storage |
 | Retrieval | Semantic default, three alternatives | Window and dimension sweeps |
 | Operations | Local Docker, RLS and queue metrics | Tenant usage, load, restore and integration contract |
 

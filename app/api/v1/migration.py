@@ -53,7 +53,8 @@ async def start(base: UUID, body: Space, access: Identity, request: Request) -> 
             """insert into rag.jobs(version_id,model_id,kind,priority,total)
             select d.active_version_id,%s,'backfill',1,count(c.id)
             from documents d join rag.chunks c on c.version_id=d.active_version_id
-            where d.knowledge_base_id=%s group by d.active_version_id
+            where d.knowledge_base_id=%s and d.withdrawn_at is null
+            group by d.active_version_id
             on conflict(version_id,model_id) do update set
             attempts=0,state='queued',available_at=now()
             where rag.jobs.state='failed'""",
@@ -96,7 +97,8 @@ async def snapshot(db: Connection, tenant: UUID, base: UUID, body: Switch) -> Ro
         db,
         """select
         exists(select from documents d join document_versions v on v.document_id=d.id
-            where d.knowledge_base_id=%s and v.processing_status in
+            where d.knowledge_base_id=%s and d.withdrawn_at is null
+            and v.processing_status in
             ('processing','pending')) as busy,
         array_agg((d.id,d.active_version_id,d.is_published)::text order by d.id)
             as versions,
@@ -104,7 +106,7 @@ async def snapshot(db: Connection, tenant: UUID, base: UUID, body: Switch) -> Ro
             (c.id is null or e.chunk_id is null)) as missing
         from documents d left join rag.chunks c on c.version_id=d.active_version_id
         left join rag.embeddings e on e.chunk_id=c.id and e.model_id=%s
-        where d.knowledge_base_id=%s""",
+        where d.knowledge_base_id=%s and d.withdrawn_at is null""",
         (base, chosen, base),
     )
     if state["busy"] or state["missing"]:

@@ -17,3 +17,5 @@ Each record separates the original intent from current implementation status.
 | [0010](0010-mvp.md) | MVP implementation and limitations | Local verification |
 
 See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](future-requirements.md).
+
+[0011 · Document retention and recovery](0011-retention.md) supersedes the pending erasure plan in ADR 0008.

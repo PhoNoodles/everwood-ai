@@ -68,7 +68,7 @@ async def upload(
             await db.execute(
                 """select v.document_id,v.id as version_id
             from documents d join document_versions v on d.id=v.document_id
-            where d.knowledge_base_id=%s and v.file_hash=%s
+            where d.knowledge_base_id=%s and v.file_hash=%s and d.withdrawn_at is null
             and v.processing_status<>'failed' and
             (v.id=d.active_version_id or
              v.processing_status in ('processing','pending'))
@@ -89,7 +89,7 @@ async def upload(
             await one(
                 db,
                 """select id from documents where id=%s
-                and knowledge_base_id=%s for update""",
+                and knowledge_base_id=%s and withdrawn_at is null for update""",
                 (document, base),
             )
             if publish:
@@ -130,7 +130,9 @@ async def status(base: UUID, access: Identity) -> list[Row]:
         return await (
             await db.execute(
                 """select d.id as document_id,d.name,
-        d.is_published,d.active_version_id,v.id as version_id,v.version_number,
+        d.is_published,d.withdrawn_at,
+        d.withdrawn_at+interval '720 hours' as restore_until,
+        d.active_version_id,v.id as version_id,v.version_number,
         v.processing_status,j.model_id,j.kind,j.state,j.completed,j.total,j.attempts
         from knowledge_bases k join documents d on d.knowledge_base_id=k.id
         join document_versions v on v.document_id=d.id
@@ -156,6 +158,85 @@ async def publication(
             db,
             """update documents set auto_publish=%s,
         is_published=(%s and active_version_id is not null)
-        where id=%s and knowledge_base_id=%s returning id,is_published,auto_publish""",
-            (published, published, document, base),
+        where id=%s and knowledge_base_id=%s and withdrawn_at is null
+        and (not %s or active_version_id is null or exists(
+          select from rag.jobs j join knowledge_bases k on k.model_id=j.model_id
+          where k.id=documents.knowledge_base_id and j.version_id=active_version_id
+          and j.state='done'))
+        returning id,is_published,auto_publish""",
+            (published, published, document, base, published),
         )
+
+
+@router.delete("/{document}")
+async def withdraw(base: UUID, document: UUID, access: Identity) -> Row:
+    async with access.transaction(admin=True) as (db, tenant):
+        await one(
+            db,
+            """select id from knowledge_bases
+            where id=%s and tenant_id=%s for update""",
+            (base, tenant),
+        )
+        return await one(
+            db,
+            """update documents set is_published=false,
+            auto_publish=false,withdrawn_at=coalesce(withdrawn_at,statement_timestamp()),
+            purge_after=coalesce(purge_after,statement_timestamp()+interval '720 hours')
+            where id=%s and knowledge_base_id=%s returning id,withdrawn_at,
+            withdrawn_at+interval '720 hours' as restore_until""",
+            (document, base),
+        )
+
+
+@router.post("/{document}/restore")
+async def restore(base: UUID, document: UUID, access: Identity) -> Row:
+    async with access.transaction(admin=True) as (db, tenant):
+        kb = await one(
+            db,
+            """select model_id,target_id,previous_id from knowledge_bases
+            where id=%s and tenant_id=%s for update""",
+            (base, tenant),
+        )
+        await one(
+            db,
+            """select id from documents where id=%s and knowledge_base_id=%s
+            and withdrawn_at is not null for update""",
+            (document, base),
+        )
+        doc = await one(
+            db,
+            """update documents set withdrawn_at=null,purge_after=null
+            where id=%s and withdrawn_at>clock_timestamp()-interval '720 hours'
+            returning id,is_published,active_version_id""",
+            (document,),
+        )
+        await db.execute(
+            """update rag.jobs j set fence=fence+1,state='queued',
+            available_at=now(),model_id=%s,attempts=0,completed=0
+            from document_versions v where v.document_id=%s and v.id=j.version_id
+            and j.kind='ingest' and j.state in ('queued','leased')""",
+            (kb["model_id"], document),
+        )
+        if doc["active_version_id"]:
+            for model in set(kb.values()) - {None}:
+                await db.execute(
+                    """insert into rag.jobs
+                  (version_id,model_id,kind,priority,total)
+                  select version_id,%s,'backfill',1,count(*) from rag.chunks
+                  where version_id=%s group by version_id on conflict do nothing""",
+                    (model, doc["active_version_id"]),
+                )
+        return doc
+
+
+@router.get("/{document}/history")
+async def history(base: UUID, document: UUID, access: Identity) -> list[Row]:
+    async with access.transaction(admin=True) as (db, tenant):
+        return await (
+            await db.execute(
+                """select event,happened_at
+            from rag.retention_events where tenant_id=%s and base_id=%s
+            and document_id=%s order by happened_at""",
+                (tenant, base, document),
+            )
+        ).fetchall()

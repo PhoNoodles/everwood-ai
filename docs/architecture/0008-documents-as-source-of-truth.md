@@ -30,4 +30,4 @@ Deleting a document must delete the original and everything derived from it.
 ## Implementation status
 
 Versioned originals, pipeline settings and derived embeddings are stored.
-Unpublishing preserves data. A complete erasure workflow is still required.
+Unpublishing preserves data. See [ADR 0011](0011-retention.md) for withdrawal and erasure.

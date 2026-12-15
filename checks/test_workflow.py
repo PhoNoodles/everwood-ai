@@ -420,3 +420,83 @@ def test_terminal_failure(api):
     assert row["state"] == row["processing_status"] == "failed"
     assert row["attempts"] == 4
     assert not row["is_published"]
+
+
+def test_retention(api):
+    from uuid import UUID
+
+    import httpx
+
+    from app.providers.models import Models
+    from app.repositories.database import database
+    from app.retention import sweep
+
+    admin, customer = business()
+    other, _ = business()
+    base = create(api, admin)
+    item = upload(api, base, admin, params={"publish": True}).json()
+    drain(item["version_id"])
+    doc = item["document_id"]
+    url = base + "/documents/" + doc
+    assert api.delete(url, headers=other).status_code == 404
+    assert api.delete(url, headers=customer).status_code == 403
+    first = api.delete(url, headers=admin).json()
+    assert (
+        first["restore_until"] == api.delete(url, headers=admin).json()["restore_until"]
+    )
+    assert api.patch(url + "?published=true", headers=admin).status_code == 404
+    api.app.state.models = Models(
+        settings(), httpx.AsyncClient(transport=httpx.MockTransport(fake))
+    )
+    assert not api.post(
+        base + "/search", headers=customer, json={"question": "refund"}
+    ).json()
+
+    async def purge():
+        async with (
+            database(settings("everwood_worker"), "everwood_worker") as pool,
+            httpx.AsyncClient() as client,
+        ):
+            return await sweep(pool, settings("everwood_worker"), client, UUID(doc))
+
+    assert not api.portal.call(purge)
+    assert not api.post(url + "/restore", headers=admin).json()["is_published"]
+    assert api.patch(url + "?published=true", headers=admin).json()["is_published"]
+    assert api.delete(url, headers=admin).status_code == 200
+    with psycopg.connect(dsn()) as db:
+        db.execute(
+            """update documents set withdrawn_at=now()-interval '31 days',
+        purge_after=now() where id=%s""",
+            (doc,),
+        )
+    assert api.post(url + "/restore", headers=admin).status_code == 404
+    assert api.portal.call(purge)
+    assert not api.portal.call(purge)
+    assert api.get(url + "/history", headers=other).json() == []
+    assert api.get(url + "/history", headers=admin).json()[-1]["event"] == "purged"
+    with psycopg.connect(dsn()) as db:
+        assert db.execute(
+            """select count(*) from document_versions
+            where document_id=%s""",
+            (doc,),
+        ).fetchone() == (0,)
+        assert db.execute(
+            """select count(*) from rag.originals
+            where version_id=%s""",
+            (item["version_id"],),
+        ).fetchone() == (0,)
+
+
+def test_withdraw_during_ingest(api):
+    admin, _ = business()
+    base = create(api, admin)
+    item = upload(api, base, admin, params={"publish": True}).json()
+    url = base + "/documents/" + item["document_id"]
+    assert api.delete(url, headers=admin).status_code == 200
+    drain(item["version_id"])
+    assert api.get(base + "/documents", headers=admin).json()[0]["state"] == "queued"
+    assert api.post(url + "/restore", headers=admin).status_code == 200
+    drain(item["version_id"])
+    row = api.get(base + "/documents", headers=admin).json()[0]
+    assert row["state"] == "done"
+    assert not row["is_published"]

@@ -51,7 +51,7 @@ with allowed as materialized (
  and (e.model_id in (k.model_id,k.previous_id)
       or (k.tenant_id=rag.scope(true) and e.model_id=k.target_id))
  and (k.audience='customer' or k.tenant_id=rag.scope(true))
- and d.is_published and v.processing_status='ready'
+ and d.withdrawn_at is null and d.is_published and v.processing_status='ready'
 )
 """)
 

@@ -215,3 +215,12 @@ in .env.mvp-test. Existing QA installations can run the final command directly.
    coordinate across replicas. Customer traffic and ingestion share provider
    quotas. A sandboxed parser, audited retention workflows, tenant cost controls,
    abuse testing and production review remain necessary.
+
+## Withdrawal and erasure
+
+Apply the [retention migration and inventory procedure](architecture/0011-retention.md)
+before restarting API and worker. DELETE /api/v1/bases/{base}/documents/{doc}
+withdraws immediately. Append /restore with POST before 30 days to recover
+unpublished, or /history with GET for the admin audit. Verify a private
+Storage worker can remove only the expected objects. Monitor overdue rows
+and deferred sweeps. Retention also applies to restored backups before reuse.
