@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     generation_rpm: int = Field(default=20, ge=1)
     batch_size: int = Field(default=8, ge=1, le=32)
     hosted_synthetic: bool = False
+    chunk_chars: int = Field(default=800, ge=100, le=3000)
+    overlap_chars: int = Field(default=100, ge=0, le=500)
+    upload_bytes: int = Field(default=5242880, ge=1024, le=10485760)
     ollama_base_url: str = Field(
         default="http://localhost:11434",
         min_length=1,

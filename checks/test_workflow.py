@@ -71,3 +71,24 @@ def test_isolation(api):
     assert api.patch(internal + "?active=false", headers=other).status_code == 404
     assert api.patch(internal + "?active=false", headers=customer).status_code == 403
     assert api.get(url).status_code == 401
+
+
+def upload(api, base, admin, data=b"Refund in five days", params=None):
+    return api.post(
+        base + "/documents",
+        headers={**admin, "Content-Type": "text/plain", "X-Filename": "test.txt"},
+        content=data,
+        params=params,
+    )
+
+
+def test_upload(api):
+    admin, customer = business()
+    base = create(api, admin)
+    assert upload(api, base, customer).status_code == 403
+    assert upload(api, base, business()[0]).status_code == 404
+    assert upload(api, base, admin, b"\x00").status_code == 415
+    first = upload(api, base, admin)
+    assert first.status_code == 202
+    assert upload(api, base, admin).json()["duplicate"]
+    assert api.get(base + "/documents", headers=admin).json()[0]["state"] == "queued"

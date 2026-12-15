@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.errors import ErrorResponse
-from app.api.v1 import chat, knowledge
+from app.api.v1 import chat, documents, knowledge
 
 router = APIRouter(
     prefix="/api/v1",
@@ -12,3 +12,4 @@ router = APIRouter(
 
 router.include_router(chat.router)
 router.include_router(knowledge.router)
+router.include_router(documents.router)
