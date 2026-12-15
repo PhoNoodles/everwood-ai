@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     generation_provider: Literal["groq", "ollama"] = "groq"
     groq_model: str = "openai/gpt-oss-120b"
     embedding_rpm: int = Field(default=30, ge=1)
-    generation_rpm: int = Field(default=20, ge=1)
+    generation_rpm: int = Field(default=8, ge=1)
     batch_size: int = Field(default=8, ge=1, le=32)
     hosted_synthetic: bool = False
     search_mode: Literal["semantic", "keyword", "hybrid"] = "semantic"

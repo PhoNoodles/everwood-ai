@@ -1,6 +1,6 @@
 # Synthetic workshop evaluation
 
-[Version 1](cases.json) is a small diagnostic set. Index only document text
+[Version 2](cases.json) is a small diagnostic set. Index only document text
 with its ID and tenant metadata. Keep questions and labels out of the index.
 Use the tenant as trusted test identity. A null answer means abstain.
 The paired policies, paraphrases, missing facts and two-source question
@@ -33,4 +33,5 @@ cases before generalizing beyond these examples.
 Keep raw traces in ignored `evals/results/`. Publish reviewed synthetic summaries
 in `docs/experiments/` with the hypothesis, reproduction command, settings,
 results, failure examples, limitations, interpretation and next decision.
-Link resulting decisions to the relevant ADR. No model runs yet.
+Link resulting decisions to the relevant ADR. See the
+[first comparison](../docs/experiments/001-baseline.md).
