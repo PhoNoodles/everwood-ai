@@ -32,4 +32,6 @@ own license, which must be reviewed before it is recommended.
 
 ## Implementation status
 
-Not implemented. No Ollama client, container or model is included.
+The API includes an Ollama client for non-streaming chat. Supply the server
+and model separately. [ADR 0009](0009-hosted-development.md) allows hosted
+development and retains Ollama as a local option.

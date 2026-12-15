@@ -58,6 +58,11 @@ service-account*.json
 *.bak
 *.sql.gz
 *dump*.sql
+*backup*.sql
+*.sql.bz2
+*.sql.xz
+*.sql.zip
+*.sql.zst
 *.sqlite
 *.sqlite3
 *.db

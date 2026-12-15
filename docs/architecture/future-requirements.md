@@ -1,6 +1,6 @@
 # Future requirements
 
-**None of this is implemented.** It records what later phases must satisfy.
+These are target capabilities beyond the current direct Ollama chat endpoint.
 
 ## Multi-tenancy
 
@@ -21,7 +21,7 @@
 4. Extract the text.
 5. Clean and normalize it.
 6. Split it into chunks.
-7. Generate embeddings locally.
+7. Generate embeddings with the selected provider under [ADR 0009](0009-hosted-development.md).
 8. Store chunks and embeddings in pgvector.
 9. Mark the document as processed.
 10. Allow an authorized user to publish it to the chatbot.
@@ -37,7 +37,7 @@ recovery after a server restart.
 4. Retrieve relevant chunks that the request is authorized to see.
 5. Assess whether they are relevant enough.
 6. Build a grounded prompt.
-7. Generate an answer with a self-hosted LLM.
+7. Generate an answer with the independently selected generation provider.
 8. Stream it to the customer.
 9. Cite sources where appropriate.
 10. Refuse, or give a safe fallback, when the evidence is insufficient.
@@ -45,8 +45,8 @@ recovery after a server restart.
 ## Model portability and scaling
 
 - Replaceable embedding and generation models
-- Tracking of the embedding model version behind each vector
-- Re-embedding of existing documents
+- Tracking of provider, model revision, output dimensions and preprocessing per vector
+- Background re-embedding with validation, safe cutover and rollback
 - Possible migration to a dedicated vector database
 - Multiple inference workers, with health-based routing and automatic failover
 - Independent scaling of ingestion and generation

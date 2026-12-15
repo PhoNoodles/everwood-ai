@@ -3,9 +3,12 @@
 A self-hosted, multi-tenant Retrieval-Augmented Generation (RAG) platform, in
 early development.
 
-> **Status: Phase 1, backend foundation.** The service starts, reports its health
-> and has tests, configuration, logging and a container image. **It cannot yet
-> ingest documents, search them or answer questions.**
+> **Status** — FastAPI supports health checks and direct chat through Ollama.
+> Chat has no authentication, document retrieval or tenant isolation yet.
+> Keep it local and use synthetic inputs.
+
+See the [learning workflow](AGENTS.md), [synthetic evaluation cases](evals/README.md)
+and [hosted development plan](docs/architecture/0009-hosted-development.md).
 
 ## Vision
 
@@ -21,7 +24,7 @@ required.
 
 - FastAPI application factory with startup and shutdown handling
 - `GET /health/live` and `GET /health/ready`
-- A `/api/v1` router, currently without endpoints
+- Non-streaming `POST /api/v1/chat` through Ollama
 - Environment-based configuration, validated at startup
 - JSON logging with client addresses and query strings removed from access logs
 - One error format for all API errors
@@ -34,7 +37,7 @@ required.
 - Business-specific knowledge bases and strict tenant isolation
 - Authentication and authorization
 - Document upload, management and asynchronous processing
-- Local embedding generation, semantic and hybrid search
+- Configurable embedding generation, semantic and hybrid search
 - Self-hosted LLM inference with streaming responses
 - Replaceable embedding and generation models
 - RAG evaluation and benchmarking
@@ -46,8 +49,7 @@ The detailed requirements are in
 
 ## Architecture
 
-The **target** architecture is shown below. Only the FastAPI service exists today,
-and it connects to nothing.
+The **target** architecture is shown below. Today the API calls Ollama directly.
 
 ```mermaid
 flowchart LR
@@ -56,8 +58,9 @@ flowchart LR
     api -.-> files[("Supabase Storage")]
     worker["Ingestion worker"] -.-> db
     worker -.-> files
-    worker -.-> ollama["Ollama"]
-    api -.-> ollama
+    worker -.-> embeddings["Embedding provider"]
+    api -.-> embeddings
+    api -.-> generation["Generation provider"]
 ```
 
 Design decisions and their trade-offs are recorded in
@@ -75,7 +78,8 @@ Design decisions and their trade-offs are recorded in
 | Containers | Docker, Docker Compose | In use |
 | Database and vectors | Supabase PostgreSQL, pgvector | Planned |
 | Document storage | Supabase Storage | Planned |
-| Inference | Ollama | Planned |
+| Generation | Ollama | In use for chat |
+| Hosted development | Gemini Embedding 2 and GPT-OSS 120B on Groq | Planned, synthetic data only |
 
 **Why Python 3.14:** it has had a year of patch releases, receives security fixes
 until 2030, and the dependencies here support it. 3.15 was newly released when the
@@ -90,7 +94,10 @@ project started. The version is set in `.python-version`, `pyproject.toml` and t
   Python 3.14 for you)
 - Optional: Docker with the Compose plugin (Docker Desktop on Windows)
 
-No database, model runtime, GPU or credentials are needed.
+Startup and tests need no database, model runtime, GPU or credentials.
+Chat requires a reachable Ollama server and an installed model. Defaults are
+`http://localhost:11434` and `qwen3.6:latest`. Inside Docker, localhost refers
+to the container.
 
 ## Local development
 
@@ -199,9 +206,10 @@ FastAPI's built-in OpenTelemetry instrumentation is switched off.
 |---|---|---|
 | `GET /health/live` | `200 {"status":"alive"}` | The process is running |
 | `GET /health/ready` | `200 {"status":"ready"}` | Startup has completed |
+| `POST /api/v1/chat` | `200 {"response_message":"..."}` | Send `{"request_message":"Hello"}` to Ollama |
 
 `/health/ready` returns `503` while the application is not ready. It checks no
-external services because none are used yet.
+external services, so it can succeed while Ollama is offline.
 
 Errors have this shape. `details` is filled in for validation errors only.
 Submitted values are not repeated, but field names, including unknown keys sent by
@@ -240,14 +248,16 @@ app/
   api/
     errors.py        error format and exception handlers
     health.py        unversioned health endpoints
-    v1/              versioned business API (empty)
+    v1/              versioned chat API
+  providers/         Ollama generation client
   core/
     config.py        settings
     logging.py       log formatting and redaction
 tests/
-  unit/              configuration and logging
+  unit/              configuration, logging and Ollama
   integration/       the assembled application, in-process
 docs/architecture/   decision records and future requirements
+evals/               synthetic cases and evaluation protocol
 ```
 
 Directories for later phases are created when they have code:
@@ -257,9 +267,7 @@ Directories for later phases are created when they have code:
 | `app/models/` | Domain models |
 | `app/services/` | Business logic |
 | `app/repositories/` | Data access, always tenant-scoped |
-| `app/providers/` | Embedding and generation model clients |
 | `app/workers/` | Background document processing |
-| `evals/` | RAG evaluation and benchmarks |
 | `examples/` | Integration examples |
 
 ## Contributing

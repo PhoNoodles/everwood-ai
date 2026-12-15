@@ -32,4 +32,5 @@ different embedding models are never compared.
 
 ## Implementation status
 
-Not implemented. No providers, repositories or interfaces exist yet.
+The chat route depends directly on the Ollama client. Independent provider
+selection and vector storage remain planned.
