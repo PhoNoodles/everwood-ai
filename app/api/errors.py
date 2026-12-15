@@ -6,9 +6,13 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.utils import is_body_allowed_for_status_code
+from psycopg import OperationalError
+from psycopg_pool import PoolTimeout
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.responses import Response
+
+from app.providers.models import ModelError
 
 # Validation error types whose messages can quote the submitted value.
 _MESSAGES_QUOTING_INPUT = frozenset(
@@ -91,7 +95,13 @@ async def _handle_unexpected_error(_: Request, __: Exception) -> Response:
     return _error_response(500)
 
 
+async def _unavailable(_: Request, __: Exception) -> Response:
+    return _error_response(503, "Service temporarily unavailable")
+
+
 def register_error_handlers(app: FastAPI) -> None:
+    for error in (ModelError, OperationalError, PoolTimeout):
+        app.add_exception_handler(error, _unavailable)
     app.add_exception_handler(HTTPException, _handle_http_error)
     app.add_exception_handler(RequestValidationError, _handle_validation_error)
     app.add_exception_handler(Exception, _handle_unexpected_error)

@@ -164,3 +164,47 @@ def test_lease(api):
         api.get(base + "/documents", headers=admin).json()[0]["active_version_id"]
         == new["version_id"]
     )
+
+
+def test_retrieval(api):
+    import httpx
+
+    from app.providers.models import Models
+
+    admin, customer = business()
+    other, _ = business()
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.path)
+        return fake(request)
+
+    async def inject():
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        api.app.state.models = Models(settings(), client)
+
+    api.portal.call(inject)
+    for audience in ("customer", "internal"):
+        base = create(api, admin, audience)
+        url = base + "/search"
+        q = {"question": "refund", "k": 1}
+        uploaded = upload(api, base, admin, params={"publish": True}).json()
+        drain(uploaded["version_id"])
+        before = len(calls)
+        assert api.post(url, headers=other, json=q).status_code == 404
+        assert len(calls) == before
+        result = api.post(url, headers=customer, json=q)
+        if audience == "internal":
+            assert result.status_code == 404
+            assert len(calls) == before
+        else:
+            assert result.json()[0]["version"] == uploaded["version_id"]
+        assert (
+            api.post(url, headers=admin, json=q).json()[0]["body"]
+            == "Refund in five days"
+        )
+        api.patch(
+            base + "/documents/" + uploaded["document_id"] + "?published=false",
+            headers=admin,
+        )
+        assert api.post(url, headers=admin, json=q).json() == []
