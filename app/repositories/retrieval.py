@@ -68,3 +68,15 @@ async def semantic(
             )
         ).fetchall()
         return [Hit.model_validate(r) for r in rows]
+
+
+async def still_visible(access: Access, index: Index, hits: list[Hit]) -> bool:
+    async with access.transaction() as (db, tenant):
+        result = await (
+            await db.execute(
+                AUTHORIZED
+                + sql.SQL("select chunk from allowed where chunk=any(%s::uuid[])"),
+                (tenant, index.base, index.model, [h.chunk for h in hits]),
+            )
+        ).fetchall()
+        return len(result) == len(hits)

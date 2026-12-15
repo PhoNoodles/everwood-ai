@@ -208,3 +208,76 @@ def test_retrieval(api):
             headers=admin,
         )
         assert api.post(url, headers=admin, json=q).json() == []
+
+
+def test_grounded_pdf(api):
+    import json
+
+    import httpx
+
+    from app.grounding import verify
+    from app.providers.models import Models
+    from app.providers.ollama import OllamaClient
+    from app.repositories.retrieval import Hit
+    from checks.pdf import example_pdf
+
+    admin, customer = business()
+    base = create(api, admin)
+    result = api.post(
+        base + "/documents?publish=true",
+        content=example_pdf(),
+        headers={
+            **admin,
+            "Content-Type": "application/pdf",
+            "X-Filename": "manual.pdf",
+        },
+    )
+    drain(result.json()["version_id"])
+
+    def handler(request):
+        if request.url.path == "/api/embed":
+            return fake(request)
+        assert "Refund in five days" in request.content.decode()
+        return httpx.Response(
+            200,
+            json={
+                "model": "test",
+                "done": True,
+                "message": {
+                    "role": "assistant",
+                    "content": json.dumps(
+                        {
+                            "status": "answered",
+                            "answer": "Five days.",
+                            "evidence": [{"source": 1, "quote": "Refund in five days"}],
+                        }
+                    ),
+                },
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    local = OllamaClient("http://localhost", "test", client, 4096, 512, "1m", False)
+    api.app.state.models = Models(settings(), client, local)
+    q = {"question": "When will the refund arrive?"}
+    answer = api.post(base + "/chat", headers=customer, json=q).json()
+    assert answer["status"] == "answered"
+    assert answer["sources"][0]["page"] == 1
+    assert api.post(base + "/chat", headers=business()[1], json=q).status_code == 404
+    hits = [
+        Hit.model_validate(r)
+        for r in api.post(base + "/search", headers=customer, json=q).json()
+    ]
+    for source, quote, claim in [
+        (2, "Refund", "ok"),
+        (1, "fake", "ok"),
+        (1, "Refund", "$100"),
+    ]:
+        raw = json.dumps(
+            {
+                "status": "answered",
+                "answer": claim,
+                "evidence": [{"source": source, "quote": quote}],
+            }
+        )
+        assert verify(raw, hits).status == "insufficient"
