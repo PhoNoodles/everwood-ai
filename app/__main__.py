@@ -22,6 +22,7 @@ def main() -> None:
         host=settings.host,
         port=settings.port,
         log_config=None,  # Logging is configured by the application factory.
+        loop="asyncio:SelectorEventLoop" if sys.platform == "win32" else "auto",
         server_header=False,
         timeout_graceful_shutdown=_SHUTDOWN_TIMEOUT_SECONDS,
     )

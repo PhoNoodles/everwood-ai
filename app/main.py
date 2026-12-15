@@ -15,6 +15,7 @@ from app.core.config import Environment, Settings, load_settings
 from app.core.logging import configure_logging
 from app.providers.models import Models
 from app.providers.ollama import OllamaClient
+from app.repositories.database import database
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,11 @@ def _guard_lifespan(inner: _Lifespan, *, enabled: bool) -> _Lifespan:
 async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
     settings: Settings = app.state.settings
 
-    async with httpx.AsyncClient(timeout=settings.ollama_timeout) as http_client:
+    async with (
+        httpx.AsyncClient(timeout=settings.ollama_timeout) as http_client,
+        database(settings) as pool,
+    ):
+        app.state.pool = pool
         ollama_client = OllamaClient(
             base_url=settings.ollama_base_url,
             model=settings.ollama_model,
