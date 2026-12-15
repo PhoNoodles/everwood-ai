@@ -36,7 +36,7 @@ required.
 - Tenant-bound service keys, restricted roles and row-level security
 - [Persistent usage reporting and shared tenant limits](docs/architecture/0012-usage.md)
 - PDF and UTF-8 versions, PostgreSQL jobs and resumable backfills
-- Exact cosine, full-text search, hybrid RRF and optional lexical reranking
+- Exact cosine, full-text search, hybrid RRF and optional lexical reranking with [controlled comparisons](docs/experiments/003-retrieval.md)
 - Cited answers, partial answers, abstention and synthetic evaluation
 - Independent providers with model cutover and rollback
 
