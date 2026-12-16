@@ -31,7 +31,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         auth = await bearer(request)
         if not auth:
             raise HTTPException(401, "Authentication required")
-        async with api_account(authenticate(request, auth), "direct", admin=True):
+        async with api_account(await authenticate(request, auth), "direct", admin=True):
             return await direct(body, request)
     return await direct(body, request)
 

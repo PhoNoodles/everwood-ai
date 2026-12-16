@@ -16,12 +16,42 @@ router = APIRouter(prefix="/bases", tags=["knowledge"])
 bearer = HTTPBearer()
 
 
-def authenticate(
+async def authenticate(
     request: Request, auth: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]
 ) -> Access:
     if not request.app.state.pool:
         raise HTTPException(503, "Database unavailable")
-    return Access(request.app.state.pool, auth.credentials)
+    access = Access(request.app.state.pool, auth.credentials)
+    async with access.transaction() as (db, tenant):
+        row = await one(
+            db,
+            """select rag.bound_base() as base,
+                        rag.scope(true) is not null as admin""",
+        )
+    expected = request.headers.getlist("x-ai-tenant")
+    base = row["base"]
+    if base is None:
+        if expected:
+            raise HTTPException(403, "Bound credential required")
+        return access
+    route = request.scope["route"]
+    documents = route.endpoint.__module__ == "app.api.v1.documents" and route.name in {
+        "upload",
+        "status",
+        "publication",
+        "withdraw",
+        "restore",
+        "history",
+    }
+    permitted = documents if row["admin"] else route.name == "grounded_chat"
+    if (
+        not permitted
+        or expected != [str(tenant)]
+        or request.path_params.get("base") != str(base)
+    ):
+        raise HTTPException(403, "Access denied")
+    access.bound = True
+    return access
 
 
 async def authorized(

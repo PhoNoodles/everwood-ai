@@ -93,6 +93,10 @@ credential for an existing tenant_memberships entry.
 
 ## HTTP contract
 
+Apply the bound_credentials migration before API startup. For integrations
+use only the [bound question and document credentials](bookings.md).
+The broader keys below are for isolated demos and trusted provisioning.
+
 See [interactive local docs](http://127.0.0.1:8000/docs). All paths below
 follow /api/v1. Use Authorization Bearer with the appropriate service token.
 A customer can search the active customer KBs of one tenant. An admin can

@@ -69,6 +69,7 @@ class Access:
     def __init__(self, pool: Pool, token: str) -> None:
         self.pool = pool
         self.digest = hashlib.sha256(token.encode()).hexdigest()
+        self.bound = False
 
     @asynccontextmanager
     async def transaction(

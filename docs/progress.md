@@ -5,6 +5,7 @@ using the [experiment index](experiments/README.md) and the current notes here.
 
 | Area | Implemented | Remaining work |
 |---|---|---|
+| Integration | [Bound keys, provisioning and anonymous question contract](bookings.md) | [Release blockers](architecture/0015-integration.md#release-blockers) |
 | Repeated requests | [Early clarification](experiments/006-repeated.md), [exact cache comparison](experiments/007-cache.md), [revision checks](architecture/0014-exact-cache.md) and [independent API instances](experiments/007-cache.md#independent-api-instances) | Sustained multi-process traffic and first-answer quality |
 | MVP chat | [Stateless questions](architecture/0013-stateless.md) and [clarification replay](experiments/005-stateless.md) | Measure ambiguous and self-contained questions across languages |
 | Answer quality | Paired runs on workshops and held-out industries, stronger evidence checks | Broader attribution and false refusals |

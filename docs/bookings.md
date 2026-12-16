@@ -1,63 +1,89 @@
-# Everwood Bookings backend contract
+# Everwood Bookings private integration contract
 
-This is a proposed private interface for the Next.js server. No browser
-integration or production traffic is enabled. Use synthetic data only.
+Approved target. No production integration exists. Run the executable
+[server reference](../contracts/bookings.mjs) with
+`node --test contracts/bookings.test.mjs`. Keep it in this repository
+until Bookings changes receive separate approval. The reference uses
+injected callbacks and simulated upstream responses.
 
 ```mermaid
 sequenceDiagram
-  participant B as Browser
-  participant N as Bookings server
-  participant A as Everwood AI
-  B->>N: Session and question
-  N->>N: Verify session and business access
-  N->>N: Resolve customer key and KB from server configuration
-  N->>A: POST /api/v1/bases/{base}/chat
-  A->>A: Authorize, admit, retrieve, generate, recheck visibility
-  A-->>N: Status, answer, sources and request ID
-  N-->>B: Validated plain text or safe fallback
+ participant C as Anonymous browser
+ participant B as Next.js backend
+ participant A as Private FastAPI on Linux
+ C->>B: Public widget locator and question
+ B->>B: Check origin, business, entitlement, limits and mapping
+ B->>A: HTTPS POST /api/v1/bases/{base}/chat
+ A->>A: Verify bearer, tenant, base, audience, quota and current sources
+ A-->>B: Complete validated answer or error
+ B-->>C: Plain text and public citations or fallback
 ```
 
-## Server boundary
+## Existing locator
 
-Follow [ADR 0013](architecture/0013-stateless.md). The session in the
-diagram authenticates the Bookings user. AI receives only the current
-question, never a transcript or session identifier. Display earlier messages
-in page memory only. Clear on reload, sign-out or business change. Do not
-append earlier answers or rewrite follow-ups. Ask for a complete question.
+Inspected Bookings main at e6e45bdd. widget/src/api.ts sends X-API-Key.
+src/app/api/widget/auth.ts checks the bk_ prefix, resolves the business
+and enforces host, origin, preview and readiness rules. src/lib/booking.ts
+uses booking_configs.api_key with businesses joined. Normal lookup filters
+active configuration and returns combined activity. Explicitly check
+business.active. Never use the relaxed existing-booking management lookup.
+The old widget/chat route returns 410. Preserve its retirement. A future
+separate POST route needs review before any Bookings edits.
 
-Check origin, CSRF protections, session and business permissions before
-calling. For a public widget the server needs a separate reviewed mapping
-from the public storefront to a fixed customer audience. Reject extra browser
-fields. Never forward a tenant ID, KB, mode, credential, URL or request ID
-from the browser. Use one customer credential per business. Keep secrets
-out of NEXT_PUBLIC variables, client components, traces and analytics.
-Disable shared caching and apply per-session abuse limits at Bookings.
+## Public questions
 
-Use a private TLS origin and a server-selected UUID. Send a JSON object with
-only question, a trimmed nonempty string up to 1000 characters without NUL.
-The following TypeScript transport assumes the caller performed these checks
-and supplies a trusted binding. Validate the returned body before use.
+Accept anonymous questions without a customer account. Reuse the widget
+validation code through validateWidget, including origin and merchant checks.
+The public locator grants no service permission. Origin checks alone cannot
+stop non-browser abuse. Reject test and preview traffic for this contract.
+Enforce an edge body cap of 16 KiB before parsing, header limits, trusted
+proxy client attribution, IP and business limits, and bounded concurrency.
+Apply cheap limits before lookup. The injected admit function handles
+business-aware admission. Set explicit deadlines on those dependencies.
 
-```ts
-import 'server-only'
+Use the resolved business ID to read a server-only enabled mapping containing
+business, tenant UUID, customer base UUID and secret references. Validate
+business ownership and uniqueness when provisioning. Resolve only the query
+secret for this handler. No tenant, model, base, URL, history, headers or
+retrieval controls come from the browser. Keep the AI origin fixed in server
+configuration. Enforce private routing and TLS. Send the bound query bearer
+and X-AI-Tenant with the canonical tenant UUID as a consistency check. An
+unbound bearer with that header fails closed. A fully swapped valid binding
+must be prevented by Bookings. AI cannot infer who owns a Bookings business.
 
-type Binding = { origin: string, base: string, customerKey: string }
+Only send JSON with question, trimmed to 1–1000 characters without NUL.
+Follow [ADR 0013](architecture/0013-stateless.md). Page-local messages may
+be displayed until reload, business change or sign-out. Never include them
+in inference. Return complete validated JSON. No streaming. Set no-store
+on the browser response too. Keep credentials and request contents out of
+NEXT_PUBLIC variables, logs, traces, analytics and error messages. Never
+await AI inside booking submission, availability or payment paths.
 
-export async function ask(binding: Binding, question: string) {
-  const path = '/api/v1/bases/' + encodeURIComponent(binding.base) + '/chat'
-  return fetch(new URL(path, binding.origin), {
-    method: 'POST',
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.timeout(60_000),
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + binding.customerKey,
-    },
-    body: JSON.stringify({ question }),
-  })
-}
-```
+## Provisioning and owner management
+
+1. In private operator tooling verify ownership, create or select the AI tenant
+   and use its provisioning admin to create an active customer base with an
+   approved model. Record the IDs against the canonical Bookings business
+   in a disabled mapping. No Bookings tables or widget IDs live in AI.
+2. Apply the bound_credentials migration first. Inject EVERWOOD_OPERATOR_DSN
+   privately. Run `uv run python -m checks.issue_binding TENANT_UUID BASE_UUID`
+   from a protected directory at the AI repo root. It creates .env.binding
+   exclusively with two random keys. Use restrictive Windows ACLs or Linux
+   permissions. Move each secret to its own restricted store, protect or
+   securely retire the temporary file and revoke any partial issuance.
+   Never deploy unbound operator or demo credentials to Bookings.
+3. Separate owner routes authenticate the owner, check current business
+   membership and document rights, enforce CSRF and validate uploads. Use
+   only the DOCUMENTS credential with the same tenant header. No widget key
+   authorizes an owner action. Under /api/v1/bases/{base}/documents use POST
+   with raw PDF or UTF-8 text, X-Filename and publish=false, then GET status.
+   Review before PATCH /{document}?published=true. DELETE /{document}
+   withdraws, POST /{document}/restore recovers unpublished within 30 days,
+   and GET /{document}/history reads the audit. See [operations](operations.md).
+4. Test QUERY against a known synthetic answer and a foreign base before
+   enabling a mapping in staging. Disable first on offboarding, revoke both
+   digests, withdraw documents under retention policy and audit completion.
+   Rotate by issuing a new pair and revoking old keys after validation.
 
 ## Response checks
 

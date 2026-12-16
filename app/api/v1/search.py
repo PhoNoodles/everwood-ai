@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -78,6 +78,8 @@ async def grounded_chat(
 ) -> Answer:
     """Answer one standalone question. Send only the current question and options."""
     response.headers["Cache-Control"] = "private, no-store"
+    if access.bound and body.model_fields_set != {"question"}:
+        raise HTTPException(422, "Only the question is permitted")
     models: Models = request.app.state.models
     index = await resolve(access, base)
     if models.settings.early_clarification and needs_context(body.question):
