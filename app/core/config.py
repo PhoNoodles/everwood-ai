@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     storage_jwt: SecretStr | None = None
     search_mode: Literal["semantic", "keyword", "hybrid"] = "semantic"
     early_clarification: bool = False
+    single_flight: bool = False
+    chat_deadline_seconds: float = Field(default=50, gt=0, le=180)
     cache_mode: Literal["off", "embedding", "retrieval", "answer"] = "off"
     cache_ttl_seconds: int = Field(default=60, ge=1, le=300)
     cache_entries: int = Field(default=128, ge=1, le=4096)

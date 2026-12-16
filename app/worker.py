@@ -13,7 +13,7 @@ import httpx
 from app.core.config import load_settings
 from app.core.logging import configure_logging
 from app.ingestion import Parts, Pipeline, extract
-from app.providers.models import Models, Space
+from app.providers.models import Models, Space, retry_delay
 from app.repositories.database import Connection, Pool, Row, database, one
 from app.repositories.usage import Limited, Scope, account
 from app.retention import sweep
@@ -83,7 +83,7 @@ class Worker:
                 where id=%s""",
                 (
                     "failed" if terminal else "queued",
-                    2 ** min(job["attempts"], 6),
+                    retry_delay(job["attempts"]),
                     job["id"],
                 ),
             )
@@ -244,7 +244,8 @@ class Worker:
             return False
         try:
             scope = Scope(self.pool, job["tenant_id"], retry=job["attempts"] > 1)
-            async with account(scope, job["kind"]):
+            # Leave recovery time before the 180s lease, even with slow providers.
+            async with asyncio.timeout(150), account(scope, job["kind"]):
                 if job["attempts"] > 4:
                     await self.fail(job)
                 elif job["kind"] == "ingest" and not job["total"]:

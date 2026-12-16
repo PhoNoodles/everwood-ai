@@ -30,8 +30,10 @@ def rig(request):
 
 
 @contextmanager
-def replica(mode):
-    config = settings().model_copy(update={"generation_rpm": 60000, "cache_mode": mode})
+def replica(mode, *, generation_delay=0, **overrides):
+    config = settings().model_copy(
+        update={"generation_rpm": 60000, "cache_mode": mode, **overrides}
+    )
     calls = Counter()
     started = Event()
     release = asyncio.Event()
@@ -45,6 +47,8 @@ def replica(mode):
             await asyncio.wait_for(release.wait(), timeout=15)
         if route == "/api/embed":
             return fake(req)
+        if generation_delay:
+            await asyncio.sleep(generation_delay)
         payload = json.loads(json.loads(req.content)["messages"][-1]["content"])
         text = payload["sources"][0]["text"]
         draft = {

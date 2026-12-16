@@ -96,7 +96,7 @@ async def _handle_unexpected_error(_: Request, __: Exception) -> Response:
 
 
 async def _unavailable(_: Request, __: Exception) -> Response:
-    return _error_response(503, "Service temporarily unavailable")
+    return _error_response(503, "Service temporarily unavailable. Please try again.")
 
 
 def register_error_handlers(app: FastAPI) -> None:

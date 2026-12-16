@@ -249,6 +249,13 @@ Monitor expired reservations and delayed ingestion alongside provider invoices.
 
 ## Exact cache experiment
 
+EVERWOOD_SINGLE_FLIGHT defaults to false and can be used independently of
+the cache. EVERWOOD_CHAT_DEADLINE_SECONDS defaults to 50 (up to 180).
+Budget additional time for cleanup. Keep the caller and proxy deadlines
+longer than the service budget. Check 429, 503 and 504 rates alongside
+usage counts. Use [ADR 0016](architecture/0016-single-flight.md) to review
+failure handling. Booking functionality must stay independent of AI health.
+
 Apply 20261216001000_knowledge_revision.sql after the usage migration
 before upgrading API or worker, even with caching off. Verify the revision
 column and triggers in staging. Older images can run with the additive

@@ -12,9 +12,10 @@ from fastapi import FastAPI
 from app.api import health, v1
 from app.api.errors import register_error_handlers
 from app.api.limits import Limits
-from app.cache import ExactCache
+from app.cache import ExactCache, Grounded
 from app.core.config import Environment, Settings, load_settings
 from app.core.logging import configure_logging
+from app.flights import Flights
 from app.ingestion import Pipeline
 from app.providers.models import Models, Space
 from app.providers.ollama import OllamaClient
@@ -89,6 +90,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
         app.state.ollama_client = ollama_client
         app.state.models = Models(settings, http_client, ollama_client)
         app.state.cache = ExactCache(settings)
+        app.state.flights = Flights[Grounded]()
         app.state.ready = True
 
         logger.info("Application started")
@@ -97,6 +99,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
             yield
         finally:
             app.state.ready = False
+            await app.state.flights.close()
             app.state.cache.clear()
             logger.info("Application stopped")
 

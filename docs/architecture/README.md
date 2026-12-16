@@ -27,3 +27,5 @@ See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](fut
 [0014 · Exact reuse behind authorization](0014-exact-cache.md) describes the optional process caches and transactional knowledge revisions.
 
 [0015 · Private integration](0015-integration.md) defines credential boundaries and release blockers.
+
+[0016 · Single-flight](0016-single-flight.md) covers shared work, timeouts and cancellation.

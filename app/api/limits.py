@@ -1,5 +1,6 @@
 """Bound ingress before FastAPI buffers JSON. In-process budgets per replica."""
 
+import asyncio
 import logging
 import time
 from collections import Counter
@@ -27,10 +28,12 @@ class Limits:
         started = time.monotonic()
         request_id = uuid4().hex
         status = 500
+        sent = False
 
         async def observed(message: Message) -> None:
-            nonlocal status
+            nonlocal status, sent
             if message["type"] == "http.response.start":
+                sent = True
                 status = message["status"]
                 message.setdefault("headers", []).append(
                     (b"x-request-id", request_id.encode("ascii"))
@@ -38,7 +41,21 @@ class Limits:
             await send(message)
 
         try:
-            await self._serve(scope, receive, observed)
+            if scope["path"].startswith("/api/v1/bases/") and scope["path"].endswith(
+                "/chat"
+            ):
+                deadline = asyncio.timeout(self.settings.chat_deadline_seconds)
+                try:
+                    async with deadline:
+                        await self._serve(scope, receive, observed)
+                except TimeoutError:
+                    if sent or not deadline.expired():
+                        raise
+                    await _error_response(
+                        504, "Answers are temporarily unavailable. Please try again."
+                    )(scope, receive, observed)
+            else:
+                await self._serve(scope, receive, observed)
         finally:
             logging.getLogger(__name__).info(
                 "API request",

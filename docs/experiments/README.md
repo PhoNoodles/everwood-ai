@@ -13,3 +13,4 @@ and limitations. See the [implementation tracker](../progress.md).
 | [005](005-stateless.md) | Can a cited answer still guess the subject of a follow-up? |
 | [006](006-repeated.md) | What does repeated inference cost and when can we skip it? |
 | [007](007-cache.md) | How do exact vector, retrieval and answer reuse compare at different repeat rates? |
+| [008](008-mixed.md) | Do simultaneous identical questions need separate inference during ingestion? |

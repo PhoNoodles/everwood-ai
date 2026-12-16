@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.knowledge import Identity
 from app.cache import ExactCache, Grounded
+from app.flights import Flights
 from app.grounding import Answer, clarification, ground, needs_context
 from app.providers.models import Models
 from app.ranking import Options, rank
@@ -15,7 +16,6 @@ from app.repositories.retrieval import (
     Hit,
     Resolved,
     resolve,
-    still_visible,
     visible_rows,
 )
 
@@ -96,11 +96,24 @@ async def grounded_chat(
                 return entry.answer
             cache.drop(key)
             return Answer()
-    hits = await retrieve(access, index, models, body, cache)
-    result = await ground(models, body.question, hits)
-    if not await still_visible(access, index, hits):
+
+    async def generate() -> Grounded:
+        hits = await retrieve(access, index, models, body, cache)
+        result = await ground(models, body.question, hits)
+        return Grounded(chunks=[h.chunk for h in hits], answer=result)
+
+    if request.app.state.settings.single_flight:
+        flights: Flights[Grounded] = request.app.state.flights
+        fingerprint = cache.key(
+            access, index, body.question, options(index, models, body), flight=True
+        )
+        value = await flights.run(fingerprint, generate)
+    else:
+        value = await generate()
+    # Every waiter checks its own authorization again before disclosure or fill.
+    if value.chunks and not await visible_rows(access, index, value.chunks):
         return Answer()
+    result = value.answer
     if key and result.status == "answered" and result.sources:
-        value = Grounded(chunks=[h.chunk for h in hits], answer=result)
         cache.put(key, value.model_dump_json().encode())
     return result

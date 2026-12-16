@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import secrets
 import time
 from collections import Counter
 from typing import Annotated, Any, Literal, Protocol
@@ -29,6 +30,11 @@ from app.repositories.usage import Limited, current, track
 
 class ModelError(Exception):
     """Safe public boundary for inference failures."""
+
+
+def retry_delay(attempt: int) -> float:
+    """Exponential delay with up to 25% extra jitter, before Retry-After."""
+    return float(2 ** min(attempt, 6)) * (1 + secrets.randbelow(251) / 1000)
 
 
 class GenerationProvider(Protocol):
@@ -125,7 +131,7 @@ class Transport:
         for attempt in range(3):
             await self.gate.wait()
             self.metrics["requests"] += 1
-            delay = float(2**attempt)
+            delay = retry_delay(attempt)
             try:
                 async with track(
                     operation, provider, model, retry=attempt > 0

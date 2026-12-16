@@ -67,10 +67,13 @@ class ExactCache:
         index: Resolved,
         question: str,
         options: BaseModel | None = None,
+        *,
+        flight: bool = False,
     ) -> bytes:
         s = self.settings
+        artifact = "flight" if flight else self.mode
         parts: list[object] = [
-            self.mode,
+            artifact,
             index.tenant,
             index.base,
             index.audience,
@@ -80,11 +83,11 @@ class ExactCache:
             index.space.model_dump(),
             question,
         ]
-        if self.mode != "embedding":
+        if artifact != "embedding":
             if options is None:
                 raise ValueError("Ranking options required")
             parts.extend([index.revision, options.model_dump()])
-        if self.mode == "answer":
+        if artifact in ("answer", "flight"):
             parts.extend(
                 [
                     SYSTEM,
