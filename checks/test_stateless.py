@@ -136,6 +136,33 @@ def test_independent_requests(provider):
         api.portal.call(transport.aclose)
 
 
+def test_early_clarification_still_checks_access(monkeypatch):
+    s = settings().model_copy(update={"early_clarification": True})
+    admin, customer = business()
+
+    async def unexpected(*args):
+        pytest.fail("Clarification should skip ranking")
+
+    monkeypatch.setattr("app.api.v1.search.retrieve", unexpected)
+    with TestClient(
+        create_app(s), backend_options={"loop_factory": asyncio.SelectorEventLoop}
+    ) as api:
+        public = create(api, admin)
+        private = create(api, admin, "internal")
+        foreign = create(api, business()[0])
+        body = {"question": "How long does it take?"}
+        for base in (private, foreign):
+            assert (
+                api.post(base + "/chat", headers=customer, json=body).status_code == 404
+            )
+        assert api.post(public + "/chat", json=body).status_code == 401
+        result = api.post(public + "/chat", headers=customer, json=body)
+        assert "restate" in result.json()["answer"]
+        rows = api.get("/api/v1/usage", headers=admin).json()["usage"]
+        assert not any(r["kind"] == "inference" for r in rows)
+        assert any(r["operation"] == "chat" and r["state"] == "ok" for r in rows)
+
+
 def test_concurrent_withdrawal_is_scoped():
     s = settings().model_copy(update={"generation_rpm": 60000})
     both_started = Event()

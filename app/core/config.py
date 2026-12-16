@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     storage_key: SecretStr | None = None
     storage_jwt: SecretStr | None = None
     search_mode: Literal["semantic", "keyword", "hybrid"] = "semantic"
+    early_clarification: bool = False
     candidates: int = Field(default=12, ge=1, le=100)
     rrf: int = Field(default=60, ge=1, le=1000)
     top_k: int = Field(default=4, ge=1, le=20)

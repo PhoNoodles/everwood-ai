@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.knowledge import Identity
-from app.grounding import Answer, ground
+from app.grounding import Answer, clarification, ground, needs_context
 from app.providers.models import Models
 from app.ranking import Options, rank
 from app.repositories.database import one
@@ -69,6 +69,8 @@ async def grounded_chat(
     response.headers["Cache-Control"] = "private, no-store"
     models: Models = request.app.state.models
     index = await resolve(access, base)
+    if models.settings.early_clarification and needs_context(body.question):
+        return clarification()
     hits = await retrieve(access, index, models, body)
     result = await ground(models, body.question, hits)
     return result if await still_visible(access, index, hits) else Answer()
