@@ -5,6 +5,7 @@ import hashlib
 import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from threading import Event
 
 import httpx
@@ -24,9 +25,13 @@ MODES = ("embedding", "retrieval", "answer")
 
 @pytest.fixture
 def rig(request):
-    config = settings().model_copy(
-        update={"generation_rpm": 60000, "cache_mode": request.param}
-    )
+    with replica(request.param) as instance:
+        yield instance
+
+
+@contextmanager
+def replica(mode):
+    config = settings().model_copy(update={"generation_rpm": 60000, "cache_mode": mode})
     calls = Counter()
     started = Event()
     release = asyncio.Event()
@@ -85,6 +90,39 @@ def revision(base):
         return db.execute(
             "select revision from knowledge_bases where id=%s", (base.split("/")[-1],)
         ).fetchone()[0]
+
+
+def test_independent_replicas_see_committed_changes():
+    admin, user = business()
+    with replica("answer") as left, replica("answer") as right:
+        writer, reader = left[0], right[0]
+        assert writer.app.state.pool is not reader.app.state.pool
+        base = create(writer, admin)
+        doc = publish(writer, base, admin, 5)["document_id"]
+        for api in (writer, reader):
+            for _ in range(2):
+                assert ask(api, base, user)["answer"] == "Pickup costs $5."
+            assert api.app.state.cache.hits == 1
+        assert left[1]["/api/chat"] == right[1]["/api/chat"] == 1
+        updated = publish(writer, base, admin, 8, doc)
+        for api in (reader, writer):
+            answer = ask(api, base, user)
+            assert answer["answer"] == "Pickup costs $8."
+            assert answer["sources"][0]["version"] == updated["version_id"]
+            assert api.app.state.cache.hits == 1
+        assert writer.patch(base + "?active=false", headers=admin).is_success
+        blocked = reader.post(base + "/chat", headers=user, json={"question": QUESTION})
+        assert blocked.status_code == 404
+        assert writer.patch(base + "?active=true", headers=admin).is_success
+        assert ask(reader, base, user)["answer"] == "Pickup costs $8."
+        assert right[1]["/api/chat"] == 3
+        assert writer.delete(base + "/documents/" + doc, headers=admin).is_success
+        assert ask(reader, base, user)["sources"] == []
+        assert right[1]["/api/chat"] == 3
+    with replica("answer") as restarted:
+        assert restarted[0].app.state.cache.size == 0
+        assert ask(restarted[0], base, user)["sources"] == []
+        assert restarted[1]["/api/chat"] == 0
 
 
 @pytest.mark.parametrize("rig", ["retrieval", "answer"], indirect=True)

@@ -5,7 +5,7 @@ using the [experiment index](experiments/README.md) and the current notes here.
 
 | Area | Implemented | Remaining work |
 |---|---|---|
-| Repeated requests | [Early clarification](experiments/006-repeated.md), [exact cache comparison](experiments/007-cache.md) and [revision checks](architecture/0014-exact-cache.md) | Multi-replica traffic and first-answer quality |
+| Repeated requests | [Early clarification](experiments/006-repeated.md), [exact cache comparison](experiments/007-cache.md), [revision checks](architecture/0014-exact-cache.md) and [independent API instances](experiments/007-cache.md#independent-api-instances) | Sustained multi-process traffic and first-answer quality |
 | MVP chat | [Stateless questions](architecture/0013-stateless.md) and [clarification replay](experiments/005-stateless.md) | Measure ambiguous and self-contained questions across languages |
 | Answer quality | Paired runs on workshops and held-out industries, stronger evidence checks | Broader attribution and false refusals |
 | Data lifecycle | [Withdrawal, recovery, audited purge and bounded PDF parsing](architecture/0011-retention.md), [concurrent withdrawal test](experiments/005-stateless.md#concurrent-withdrawal-drill) | Reconcile legacy replicas and test staging Storage |
