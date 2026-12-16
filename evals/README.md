@@ -48,3 +48,21 @@ examples before claiming generalization. Run checks.experiment with --holdout
 and --mode semantic. Use --hosted only with explicit synthetic authorization.
 Use --retrieval-only to omit generation. Results have unique names under
 evals/results. An explicit alphanumeric --tag prevents accidental overwrite.
+
+## Single-intent regression
+
+Use the isolated [QA setup](../docs/operations.md) and installed local
+models described in [experiment 010](../docs/experiments/010-intent.md).
+
+```sh
+uv run python -m checks.experiment --intent --local-answers --mode semantic --tag trial
+uv run python -m checks.intent evals/results/local-intent-semantic-384-trial.json
+```
+
+Review answers by meaning, status and cited documents against intent.json.
+Pass the zero-based successful substantive case numbers after --passed.
+No answer gets manual credit by default. Split requests and missing-context
+clarifications are counted separately. Include all original answer targets
+in the denominator. Report errors separately even for unanswerable cases.
+For each valid single-question group divide false_clarifications by total.
+Use a fresh tag per run and keep raw synthetic results local.

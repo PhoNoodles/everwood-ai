@@ -178,3 +178,13 @@ See checks/test_usage.py for the downgrade and revocation tests. The
 database pool also verifies the login identity because admission classifies
 worker traffic by session user. Compare the [load and recovery results](experiments/004-operations.md)
 before deciding whether to change pool size or introduce another service.
+
+## When should the assistant ask for one question?
+
+Trace clarification_for in app/grounding.py from grounded_chat and ground.
+Then compare [the two scorecards](experiments/010-intent.md). Conditional
+and descriptive answers improved from 13/16 to 15/16 while all substantive
+targets fell from 18/24 to 15/24. Explain why both can happen. Try writing
+a pair of questions that share a conjunction but differ in whether the
+second clause depends on the first. Which failure costs the customer more,
+an extra turn or an answer missing a condition?

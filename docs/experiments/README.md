@@ -15,3 +15,4 @@ and limitations. See the [implementation tracker](../progress.md).
 | [007](007-cache.md) | How do exact vector, retrieval and answer reuse compare at different repeat rates? |
 | [008](008-mixed.md) | Do simultaneous identical questions need separate inference during ingestion? |
 | [009](009-independent.md) | Can a correct Top-2 result still produce a misleading business answer? |
+| [010](010-intent.md) | Which requests should be clarified, and what answers do we give up? |

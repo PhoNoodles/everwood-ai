@@ -29,3 +29,5 @@ See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](fut
 [0015 · Private integration](0015-integration.md) defines credential boundaries and release blockers.
 
 [0016 · Single-flight](0016-single-flight.md) covers shared work, timeouts and cancellation.
+
+[0017 · Single intent](0017-single-intent.md) scopes clarification and related details.

@@ -83,11 +83,22 @@ def run(
     tag="",
     retrieval_only=False,
     independent=False,
+    intent=False,
     local_answers=False,
 ):
-    if (holdout and independent) or (local_answers and (hosted or retrieval_only)):
+    if sum((holdout, independent, intent)) > 1 or (
+        local_answers and (hosted or retrieval_only)
+    ):
         raise ValueError("Conflicting experiment options")
-    dataset = "independent" if independent else "holdout" if holdout else "cases"
+    dataset = (
+        "intent"
+        if intent
+        else "independent"
+        if independent
+        else "holdout"
+        if holdout
+        else "cases"
+    )
     answer_mode = mode
     source = json.loads(Path(f"evals/{dataset}.json").read_text(encoding="utf8"))
     s = Settings(
@@ -228,7 +239,7 @@ def run(
         if (hosted or local_answers) and not retrieval_only:
             indices = (
                 range(len(source["cases"]))
-                if holdout or independent
+                if holdout or independent or intent
                 else (0, 3, 4, 6, 7, 9, 11, 12, 15)
             )
             for i in indices:
@@ -243,6 +254,12 @@ def run(
                     headers=users[t][1],
                     json={"question": c["question"], "k": 2, "mode": answer_mode},
                 )
+                if intent and local_answers and r.is_error:
+                    report.setdefault("errors", {})[i] = r.status_code
+                    elapsed = round(1000 * (time.perf_counter() - start), 1)
+                    report["answers"].append([i, "error", "", [], elapsed])
+                    save()
+                    continue
                 r.raise_for_status()
                 a = r.json()
                 if any(
@@ -292,6 +309,7 @@ if __name__ == "__main__":
     parser.add_argument("--hosted", action="store_true")
     parser.add_argument("--holdout", action="store_true")
     parser.add_argument("--independent", action="store_true")
+    parser.add_argument("--intent", action="store_true")
     parser.add_argument("--local-answers", action="store_true")
     parser.add_argument("--mode", choices=["hybrid", "semantic"], default="hybrid")
     parser.add_argument("--tag", default="")

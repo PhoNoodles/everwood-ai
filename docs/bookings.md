@@ -52,6 +52,10 @@ unbound bearer with that header fails closed. A fully swapped valid binding
 must be prevented by Bookings. AI cannot infer who owns a Bookings business.
 
 Only send JSON with question, trimmed to 1–1000 characters without NUL.
+Keep conditions and related details together. For independent requests
+display the [single-question clarification](architecture/0017-single-intent.md)
+as returned. Do not parse its text for routing, split, retry or append
+previous messages. Invite the customer to ask one standalone question.
 Follow [ADR 0013](architecture/0013-stateless.md). Page-local messages may
 be displayed until reload, business change or sign-out. Never include them
 in inference. Return complete validated JSON. No streaming. Set no-store

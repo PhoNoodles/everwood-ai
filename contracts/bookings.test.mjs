@@ -31,6 +31,16 @@ test('anonymous question with a server-only binding and reduced response', async
   assert.equal(result.status, 200)
   assert.deepEqual(result.sources, [{ name: 'hours.txt', page: 1, quote: 'At five.' }])
 })
+test('scope clarification is displayed once without retrying or inventing sources', async () => {
+  let calls = 0
+  const message = 'Could you please ask one question at a time?'
+  const result = await ask({ send: () => {
+    calls++
+    return Response.json({ status: 'insufficient', answer: message, sources: [] })
+  } }, { question: 'Where are you located and do you accept cash?' })
+  assert.equal(calls, 1)
+  assert.deepEqual(result, { status: 200, result: 'insufficient', answer: message, sources: [] })
+})
 test('invalid business, quota, mapping, TLS and extra fields stop before inference', async () => {
   let calls = 0
   const send = () => { calls++ }

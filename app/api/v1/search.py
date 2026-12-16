@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.v1.knowledge import Identity
 from app.cache import ExactCache, Grounded
 from app.flights import Flights
-from app.grounding import Answer, clarification, ground, needs_context
+from app.grounding import Answer, clarification_for, ground
 from app.providers.models import Models
 from app.ranking import Options, rank
 from app.repositories.database import one
@@ -82,8 +82,10 @@ async def grounded_chat(
         raise HTTPException(422, "Only the question is permitted")
     models: Models = request.app.state.models
     index = await resolve(access, base)
-    if models.settings.early_clarification and needs_context(body.question):
-        return clarification()
+    if models.settings.early_clarification and (
+        prompt := clarification_for(body.question)
+    ):
+        return prompt
     cache: ExactCache = request.app.state.cache
     key = None
     if cache.mode == "answer":
