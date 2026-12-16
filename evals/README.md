@@ -1,5 +1,10 @@
 # Synthetic workshop evaluation
 
+The [additional four businesses](independent.json) are now a regression
+set. Run `uv run python -m checks.experiment --independent --mode semantic --local-answers`
+in isolated QA with local Ollama. No hosted credentials needed. See
+[study 009](../docs/experiments/009-independent.md) for scoring and limitations.
+
 [Version 2](cases.json) is a small diagnostic set. Index only document text
 with its ID and tenant metadata. Keep questions and labels out of the index.
 Use the tenant as trusted test identity. A null answer means abstain.

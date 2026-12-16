@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.providers.models import Models
+from app.providers.models import ModelError, Models
 from app.repositories.retrieval import Hit
 
 SYSTEM = """Answer only the customer question using the supplied source texts.
@@ -117,6 +117,17 @@ class Answer(BaseModel):
     sources: list[Citation] = Field(default_factory=list)
 
 
+# An explicit evidence gap must not be labelled or cached as a complete answer.
+_GAP = re.compile(
+    r"\b(?:sources?|texts?|passages?|documents?|information|policy|context) "
+    r"(?:does not|do not|doesn't|don't) (?:state|say|specify|mention|indicate)\b"
+    r"|\b(?:is|are|was|were) (?:unknown|not (?:stated|specified|mentioned))\b"
+    r"|\bnot (?:provided|given) (?:in|by) (?:the )?(?:supplied |provided )?"
+    r"(?:text|sources?|documents?)\b",
+    re.I,
+)
+
+
 def clarification() -> Answer:
     return Answer(
         answer="Could you restate your question and name the product, service, "
@@ -128,7 +139,7 @@ def verify(raw: str, hits: list[Hit]) -> Answer:
     try:
         draft = Draft.model_validate_json(raw)
     except ValidationError:
-        return Answer()
+        raise ModelError from None
     if draft.status == "clarify":
         return clarification()
     if draft.status == "insufficient" or not draft.answer.strip() or not draft.evidence:
@@ -157,13 +168,37 @@ def verify(raw: str, hits: list[Hit]) -> Answer:
 
     if suspicious(draft.answer) or facts(draft.answer) - facts(cited):
         return Answer()
-    return Answer(status=draft.status, answer=draft.answer, sources=sources)
+    status = draft.status
+    if status == "answered" and _GAP.search(" ".join(draft.answer.split())):
+        status = "partial"
+    return Answer(status=status, answer=draft.answer, sources=sources)
+
+
+_MERCHANT = re.compile(
+    r"\b(?:does|did) ([\w&'-]+(?: [\w&'-]+){0,4}?) "
+    r"(?:charge|offer|sell|accept|provide)\b"
+    r"|\b(?:what is|what are|how much is) ([\w&-]+(?: [\w&-]+){0,4})['\u2019]s "
+    r"(?:\w+ ){0,3}(?:price|fee|rate|policy|deadline)\b",
+    re.I,
+)
+
+
+def merchant_evidence(question: str, hits: list[Hit]) -> list[Hit]:
+    """For explicit merchant requests, require the name in the same passage."""
+    normalized = " ".join(unicodedata.normalize("NFKC", question).split())
+    for match in _MERCHANT.finditer(normalized):
+        subject = match[1] or match[2]
+        if re.match(r"^(?:the|a|an|this|your|our|it|that)\b", subject, re.I):
+            continue
+        name = re.compile(r"(?<!\w)" + re.escape(subject) + r"(?!\w)", re.I)
+        hits = [h for h in hits if name.search(" ".join(h.body.split()))]
+    return hits
 
 
 async def ground(models: Models, question: str, hits: list[Hit]) -> Answer:
     if needs_context(question):
         return clarification()
-    hits = passages(hits)
+    hits = merchant_evidence(question, passages(hits))
     if not hits or suspicious(question):
         return Answer()
     context = [{"source": i, "text": h.body} for i, h in enumerate(hits, 1)]

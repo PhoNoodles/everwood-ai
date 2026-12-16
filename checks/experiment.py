@@ -82,8 +82,13 @@ def run(
     dimensions=None,
     tag="",
     retrieval_only=False,
+    independent=False,
+    local_answers=False,
 ):
-    dataset = "holdout" if holdout else "cases"
+    if (holdout and independent) or (local_answers and (hosted or retrieval_only)):
+        raise ValueError("Conflicting experiment options")
+    dataset = "independent" if independent else "holdout" if holdout else "cases"
+    answer_mode = mode
     source = json.loads(Path(f"evals/{dataset}.json").read_text(encoding="utf8"))
     s = Settings(
         database_url=settings().database_url,
@@ -96,8 +101,14 @@ def run(
         storage_jwt=None,
         batch_size=16,
         embedding_rpm=10,
-        generation_rpm=8,
-        generation_provider="groq",
+        generation_rpm=8 if hosted else 600,
+        generation_provider="groq" if hosted else "ollama",
+        ollama_model="qwen3.6:latest",
+        ollama_base_url="http://127.0.0.1:11434",
+        single_flight=False,
+        cache_mode="off",
+        early_clarification=False,
+        request_rpm=600,
         log_level=LogLevel.WARNING,
     )
     report = {
@@ -105,7 +116,8 @@ def run(
         "cases": [],
         "answers": [],
         "dataset": dataset,
-        "answer_mode": mode,
+        "answer_mode": answer_mode,
+        "generator": s.generation_provider,
         "dimensions": s.dimensions,
     }
     label = "hosted" if hosted else "local"
@@ -128,8 +140,8 @@ def run(
         portal = api.portal
 
         async def setup():
-            client = httpx.AsyncClient()
-            m = Cached(s, client)
+            client = httpx.AsyncClient(timeout=s.ollama_timeout)
+            m = Cached(s, client, None if hosted else api.app.state.ollama_client)
             await m.preload(source)
             return m, client
 
@@ -213,10 +225,10 @@ def run(
         }
         save()
         print(report["metrics"], flush=True)
-        if hosted and not retrieval_only:
+        if (hosted or local_answers) and not retrieval_only:
             indices = (
                 range(len(source["cases"]))
-                if holdout
+                if holdout or independent
                 else (0, 3, 4, 6, 7, 9, 11, 12, 15)
             )
             for i in indices:
@@ -229,12 +241,12 @@ def run(
                 r = api.post(
                     bases[t] + "/chat",
                     headers=users[t][1],
-                    json={"question": c["question"], "k": 2, "mode": mode},
+                    json={"question": c["question"], "k": 2, "mode": answer_mode},
                 )
                 r.raise_for_status()
                 a = r.json()
                 if any(
-                    versions[h["version"]] not in report["cases"][i][mode]
+                    versions[h["version"]] not in report["cases"][i][answer_mode]
                     for h in a["sources"]
                 ):
                     raise RuntimeError("Unexpected citation")
@@ -247,9 +259,31 @@ def run(
                         round(1000 * (time.perf_counter() - start), 1),
                     ]
                 )
-                report["usage"] = dict(models.generation.metrics)
+                if hosted:
+                    report["usage"] = dict(models.generation.metrics)
                 save()
                 print("Completed case", i, flush=True)
+            if local_answers:
+                usage = []
+                for admin, _ in users.values():
+                    response = api.get("/api/v1/usage", headers=admin)
+                    response.raise_for_status()
+                    usage.extend(
+                        r
+                        for r in response.json()["usage"]
+                        if r["operation"] == "generate"
+                    )
+                report["usage"] = {
+                    field: sum(r[field] or 0 for r in usage)
+                    for field in (
+                        "events",
+                        "measured_input_tokens",
+                        "measured_output_tokens",
+                        "unknown_inputs",
+                        "unknown_outputs",
+                    )
+                }
+                save()
         portal.call(client.aclose)
 
 
@@ -257,6 +291,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--hosted", action="store_true")
     parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--independent", action="store_true")
+    parser.add_argument("--local-answers", action="store_true")
     parser.add_argument("--mode", choices=["hybrid", "semantic"], default="hybrid")
     parser.add_argument("--tag", default="")
     parser.add_argument("--dimensions", type=int)

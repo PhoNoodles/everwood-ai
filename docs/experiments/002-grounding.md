@@ -18,12 +18,18 @@ the second run. The first workshop control used the original harness.
 
 ```sh
 uv run python -m checks.experiment --hosted --mode hybrid --tag control
-uv run python -m checks.experiment --hosted --holdout --mode semantic --tag control
+uv run python -m checks.experiment --hosted --holdout --mode hybrid --tag control
 ```
 
 The workshop arm preserved the original nine hybrid questions. The second
-split used the default semantic architecture across bike rental, laundry
-and flowers. No tuning on holdout responses. Ranked IDs and rounded cosines
+split used hybrid retrieval across bike rental, laundry
+and flowers. Correction after code review of 8a0516c: the original CLI
+requested semantic and recorded that label, but the ranking comparison
+loop overwrote mode. For 12 and 16 cases its final iteration ended with
+hybrid, which was passed to chat for both arms. The command above now
+reproduces the effective mode. The paired answer counts stand. Do not use
+them as semantic generation results. Separate retrieval metrics are unaffected.
+No tuning on holdout responses. Ranked IDs and rounded cosines
 matched within each pair. Model aliases may drift. Review by meaning against
 all expected facts, including the explicit seven-day condition in florist
 case 9. A missing required fact fails strict grading. Count abstentions

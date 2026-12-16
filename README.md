@@ -36,6 +36,7 @@ required.
 - Tenant-bound service keys, restricted roles and row-level security
 - [Separate KB-bound question and document service keys](docs/bookings.md) with a tested server reference. Apply the bound_credentials migration before upgrading.
 - [Optional concurrent request sharing](docs/architecture/0016-single-flight.md) and [mixed-load results](docs/experiments/008-mixed.md)
+- [Four-business regression study and exact vector sanity check](docs/experiments/009-independent.md)
 - [Persistent usage reporting and shared tenant limits](docs/architecture/0012-usage.md)
 - [Local load and restore results](docs/experiments/004-operations.md) and [Bookings backend contract](docs/bookings.md)
 - PDF and UTF-8 versions, PostgreSQL jobs and resumable backfills

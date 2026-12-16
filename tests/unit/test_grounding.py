@@ -4,7 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.grounding import passages, suspicious, verify
+from app.grounding import merchant_evidence, passages, suspicious, verify
+from app.providers.models import ModelError
 from app.repositories.retrieval import Hit
 
 
@@ -40,6 +41,55 @@ def test_reject_unsupported(body: str, quote: str, answer: str) -> None:
         }
     )
     assert verify(raw, [passage(body)]).status == "insufficient"
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [
+        (" The source does not say whether cards are accepted.", "partial"),
+        (" The deposit is not provided in the text.", "partial"),
+        (" The provided documents do not mention the schedule.", "partial"),
+        (" The policy does not cover accidental damage.", "answered"),
+        (" Delivery is not provided.", "answered"),
+        ("", "answered"),
+    ],
+)
+def test_explicit_evidence_gaps(suffix: str, expected: str) -> None:
+    quote = "The fee is $4."
+    raw = json.dumps(
+        {
+            "status": "answered",
+            "answer": quote + suffix,
+            "evidence": [{"source": 1, "quote": quote}],
+        }
+    )
+    assert verify(raw, [passage(quote)]).status == expected
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How much does Lake Loom charge for an apron?",
+        "WHAT DOES LAKE LOOM OFFER?",
+        "What is Lake Loom\u2019s apron price?",
+    ],
+)
+def test_merchant_scope(question: str) -> None:
+    right = passage("Lake Loom charges $5.")
+    wrong = passage("Lake Looming charges $1.")
+    other = passage("Aprons cost $4.")
+    assert merchant_evidence(question, [other, wrong]) == []
+    assert merchant_evidence(question, [other, right]) == [right]
+
+
+def test_generic_shop_question_keeps_evidence() -> None:
+    hits = [passage("We accept cards.")]
+    assert merchant_evidence("Does the shop accept cards?", hits) == hits
+
+
+def test_malformed_provider_output_is_not_missing_knowledge() -> None:
+    with pytest.raises(ModelError):
+        verify("broken draft", [passage("Example")])
 
 
 def test_suspect_passages() -> None:

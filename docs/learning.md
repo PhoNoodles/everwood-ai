@@ -1,5 +1,11 @@
 # Learning guide for the working MVP
 
+Read [the private integration boundary](bookings.md) alongside
+[the mixed workload](experiments/008-mixed.md). Follow two simultaneous
+requests from the same credential through app/flights.py. Why must each
+waiter repeat source checks? Then use [the four-business evaluation](experiments/009-independent.md)
+to distinguish vector recall, business relevance and answer correctness.
+
 Follow [study 006](experiments/006-repeated.md) and [study 007](experiments/007-cache.md)
 from provider usage counts to cache keys in app/cache.py. Compare an active
 document replacement with adding a new exception to another document.

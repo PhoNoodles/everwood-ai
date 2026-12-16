@@ -63,6 +63,10 @@ with allowed as materialized (
  and d.withdrawn_at is null and d.is_published and v.processing_status='ready'
 """)
 AUTHORIZED = _SCOPE + sql.SQL(")")
+SEMANTIC_QUERY = AUTHORIZED + sql.SQL("""
+    select chunk,document,version,name,ordinal,page,body,
+    1-(embedding <=> %s::vector) as score from allowed
+    order by score desc,body,ordinal,chunk limit %s""")
 
 
 async def semantic(
@@ -71,11 +75,7 @@ async def semantic(
     async with access.transaction() as (db, tenant):
         rows = await (
             await db.execute(
-                AUTHORIZED
-                + sql.SQL("""
-            select chunk,document,version,name,ordinal,page,body,
-            1-(embedding <=> %s::vector) as score from allowed
-            order by score desc,body,ordinal,chunk limit %s"""),
+                SEMANTIC_QUERY,
                 (tenant, index.base, index.model, str(vector), limit),
             )
         ).fetchall()
