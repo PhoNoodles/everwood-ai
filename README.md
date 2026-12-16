@@ -40,6 +40,7 @@ required.
 - Exact cosine, full-text search, hybrid RRF and optional lexical reranking with [controlled comparisons](docs/experiments/003-retrieval.md)
 - [Stateless business Q&A](docs/architecture/0013-stateless.md) with citations, partial answers, clarification and abstention
 - [Repeated question and early clarification measurements](docs/experiments/006-repeated.md)
+- [Opt-in exact caches](docs/architecture/0014-exact-cache.md) and [local cache comparison](docs/experiments/007-cache.md). Apply the knowledge revision migration before upgrading, even with caching off.
 - Independent providers with model cutover and rollback
 
 ### Planned

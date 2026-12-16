@@ -1,5 +1,12 @@
 # Learning guide for the working MVP
 
+Follow [study 006](experiments/006-repeated.md) and [study 007](experiments/007-cache.md)
+from provider usage counts to cache keys in app/cache.py. Compare an active
+document replacement with adding a new exception to another document.
+Why does the second change require a revision even when the first source
+remains visible? Trace the transaction and the in-flight checks in
+[ADR 0014](architecture/0014-exact-cache.md).
+
 See [the stateless replay](experiments/005-stateless.md) for an example
 of a correctly quoted answer to an underspecified question.
 

@@ -12,8 +12,17 @@ from app.main import create_app
 from checks.experiment import ingest, percentiles
 from checks.test_workflow import business, create, settings, upload
 
+VARIANTS = (
+    "How long do refunds take?",
+    "How many days does a refund take?",
+    "How long until I get my refund?",
+    "When should I expect a refund?",
+    "What is the refund timeline?",
+    "How quickly are refunds processed?",
+)
 
-def run(early=False):
+
+def run(early=False, mode="off", mixed=False):
     config = Settings(
         _env_file=None,
         database_url=settings().database_url,
@@ -26,6 +35,8 @@ def run(early=False):
         embedding_rpm=6000,
         hosted_synthetic=False,
         early_clarification=early,
+        cache_mode=mode,
+        cache_ttl_seconds=120,
         ollama_model="qwen3.6:latest",
     )
     admin, customer = business()
@@ -58,18 +69,20 @@ def run(early=False):
             return r.json()
 
         ask("What is the refund processing time?")
+        cache = api.app.state.cache
+        cache.clear()
         for fragment in (False, True):
             before = report()
             times = []
             correct = 0
             tracemalloc.start()
             cpu = time.process_time()
-            for _ in range(6 if fragment else 12):
+            for i in range(6 if fragment else 12):
                 start = time.perf_counter()
                 answer = ask(
                     "How long does it take?"
                     if fragment
-                    else "How long do refunds take?"
+                    else VARIANTS[i % len(VARIANTS) if mixed else 0]
                 )
                 times.append((time.perf_counter() - start) * 1000)
                 if fragment:
@@ -93,6 +106,8 @@ def run(early=False):
             tracemalloc.stop()
             print(
                 "RESULT",
+                mode,
+                mixed,
                 early,
                 fragment,
                 percentiles(times),
@@ -100,6 +115,7 @@ def run(early=False):
                 round(seconds, 3),
                 peak,
                 [a - b for a, b in zip(report(), before, strict=True)],
+                cache.stats(),
                 flush=True,
             )
 
@@ -107,5 +123,9 @@ def run(early=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--early", action="store_true")
+    parser.add_argument("--mixed", action="store_true")
+    parser.add_argument(
+        "--mode", choices=["off", "embedding", "retrieval", "answer"], default="off"
+    )
     args = parser.parse_args()
-    run(args.early)
+    run(args.early, args.mode, args.mixed)

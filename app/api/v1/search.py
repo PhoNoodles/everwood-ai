@@ -6,11 +6,18 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.knowledge import Identity
+from app.cache import ExactCache, Grounded
 from app.grounding import Answer, clarification, ground, needs_context
 from app.providers.models import Models
 from app.ranking import Options, rank
 from app.repositories.database import one
-from app.repositories.retrieval import Hit, Index, resolve, still_visible
+from app.repositories.retrieval import (
+    Hit,
+    Resolved,
+    resolve,
+    still_visible,
+    visible_rows,
+)
 
 router = APIRouter(prefix="/bases/{base}", tags=["retrieval"])
 
@@ -29,12 +36,10 @@ async def search(
 ) -> list[Hit]:
     models: Models = request.app.state.models
     index = await resolve(access, base)
-    return await retrieve(access, index, models, body)
+    return await retrieve(access, index, models, body, request.app.state.cache)
 
 
-async def retrieve(
-    access: Identity, index: Index, models: Models, body: Question
-) -> list[Hit]:
+def options(index: Resolved, models: Models, body: Question) -> Options:
     s = models.settings
     config = {
         "mode": s.search_mode,
@@ -44,8 +49,14 @@ async def retrieve(
         **index.retrieval,
         **body.model_dump(exclude={"question"}, exclude_none=True),
     }
+    return Options.model_validate(config)
+
+
+async def retrieve(
+    access: Identity, index: Resolved, models: Models, body: Question, cache: ExactCache
+) -> list[Hit]:
     return await rank(
-        access, index, models, body.question, Options.model_validate(config)
+        access, index, models, body.question, options(index, models, body), cache=cache
     )
 
 
@@ -71,6 +82,23 @@ async def grounded_chat(
     index = await resolve(access, base)
     if models.settings.early_clarification and needs_context(body.question):
         return clarification()
-    hits = await retrieve(access, index, models, body)
+    cache: ExactCache = request.app.state.cache
+    key = None
+    if cache.mode == "answer":
+        key = cache.key(access, index, body.question, options(index, models, body))
+        saved = cache.get(key)
+        if saved:
+            entry = Grounded.model_validate_json(saved)
+            if await visible_rows(access, index, entry.chunks):
+                cache.hits += 1
+                return entry.answer
+            cache.drop(key)
+            return Answer()
+    hits = await retrieve(access, index, models, body, cache)
     result = await ground(models, body.question, hits)
-    return result if await still_visible(access, index, hits) else Answer()
+    if not await still_visible(access, index, hits):
+        return Answer()
+    if key and result.status == "answered" and result.sources:
+        value = Grounded(chunks=[h.chunk for h in hits], answer=result)
+        cache.put(key, value.model_dump_json().encode())
+    return result

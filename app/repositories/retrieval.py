@@ -14,6 +14,13 @@ class Index(BaseModel):
     space: Space
 
 
+class Resolved(Index):
+    tenant: UUID
+    revision: int
+    audience: str
+    admin: bool
+
+
 class Hit(BaseModel):
     chunk: UUID
     document: UUID
@@ -25,22 +32,24 @@ class Hit(BaseModel):
     score: float
 
 
-async def resolve(access: Access, base: UUID) -> Index:
+async def resolve(access: Access, base: UUID) -> Resolved:
     async with access.transaction() as (db, tenant):
         row = await one(
             db,
-            """select k.id as base,m.id as model,m.spec as space,k.retrieval
+            """select k.id as base,m.id as model,m.spec as space,k.retrieval,
+            k.tenant_id as tenant,k.revision,k.audience,
+            rag.scope(true) is not null as admin
             from knowledge_bases k join rag.models m on m.id=k.model_id
             where k.tenant_id=%s and k.id=%s and k.is_active""",
             (tenant, base),
         )
-        return Index.model_validate(row)
+        return Resolved.model_validate(row)
 
 
 # Materialize the allowed set before applying any ranking function.
-AUTHORIZED = sql.SQL("""
+_SCOPE = sql.SQL("""
 with allowed as materialized (
- select c.id as chunk,d.id as document,v.id as version,
+ select c.id as chunk,d.id as document,v.id as version,k.revision,k.model_id,
  v.file_name as name,c.ordinal,c.page,c.body,c.terms,e.embedding
  from knowledge_bases k
  join documents d on d.knowledge_base_id=k.id
@@ -52,8 +61,8 @@ with allowed as materialized (
       or (k.tenant_id=rag.scope(true) and e.model_id=k.target_id))
  and (k.audience='customer' or k.tenant_id=rag.scope(true))
  and d.withdrawn_at is null and d.is_published and v.processing_status='ready'
-)
 """)
+AUTHORIZED = _SCOPE + sql.SQL(")")
 
 
 async def semantic(
@@ -73,16 +82,41 @@ async def semantic(
         return [Hit.model_validate(r) for r in rows]
 
 
-async def still_visible(access: Access, index: Index, hits: list[Hit]) -> bool:
+async def visible_rows(
+    access: Access, index: Resolved, ids: list[UUID], *, content: bool = False
+) -> list[dict[str, object]]:
+    """One snapshot must authorize the entire original candidate set."""
+    if not ids:
+        return []
+    columns = sql.SQL(
+        "chunk,document,version,name,ordinal,page,body" if content else "chunk"
+    )
     async with access.transaction() as (db, tenant):
+        if tenant != index.tenant:
+            return []
         result = await (
             await db.execute(
-                AUTHORIZED
-                + sql.SQL("select chunk from allowed where chunk=any(%s::uuid[])"),
-                (tenant, index.base, index.model, [h.chunk for h in hits]),
+                _SCOPE
+                + sql.SQL(""" and c.id=any(%s::uuid[])
+                    and k.model_id=%s and k.revision=%s
+                    and (rag.scope(true) is not null)=%s)
+                    select {} from allowed""").format(columns),
+                (
+                    tenant,
+                    index.base,
+                    index.model,
+                    ids,
+                    index.model,
+                    index.revision,
+                    index.admin,
+                ),
             )
         ).fetchall()
-        return len(result) == len(hits)
+        return result if len(result) == len(ids) else []
+
+
+async def still_visible(access: Access, index: Resolved, hits: list[Hit]) -> bool:
+    return not hits or bool(await visible_rows(access, index, [h.chunk for h in hits]))
 
 
 async def keyword(access: Access, index: Index, question: str, limit: int) -> list[Hit]:

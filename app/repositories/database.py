@@ -42,7 +42,8 @@ async def database(
                     """select current_user as name,session_user as login,
                 rolsuper,rolbypassrls,'rag.jobs'::regclass as jobs,
                 'rag.usage_events'::regclass as usage_events,
-                'rag.retention_events'::regclass as retention_events
+                'rag.retention_events'::regclass as retention_events,
+                (select revision from public.knowledge_bases limit 0) as schema_check
                 from pg_roles where rolname=current_user"""
                 )
             ).fetchone()

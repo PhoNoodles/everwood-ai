@@ -12,3 +12,4 @@ and limitations. See the [implementation tracker](../progress.md).
 | [004](004-operations.md) | How does concurrent load affect latency and what survives a logical restore? |
 | [005](005-stateless.md) | Can a cited answer still guess the subject of a follow-up? |
 | [006](006-repeated.md) | What does repeated inference cost and when can we skip it? |
+| [007](007-cache.md) | How do exact vector, retrieval and answer reuse compare at different repeat rates? |

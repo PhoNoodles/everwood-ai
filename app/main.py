@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from app.api import health, v1
 from app.api.errors import register_error_handlers
 from app.api.limits import Limits
+from app.cache import ExactCache
 from app.core.config import Environment, Settings, load_settings
 from app.core.logging import configure_logging
 from app.ingestion import Pipeline
@@ -87,6 +88,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
         app.state.ollama_client = ollama_client
         app.state.models = Models(settings, http_client, ollama_client)
+        app.state.cache = ExactCache(settings)
         app.state.ready = True
 
         logger.info("Application started")
@@ -95,6 +97,7 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
             yield
         finally:
             app.state.ready = False
+            app.state.cache.clear()
             logger.info("Application stopped")
 
 

@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     storage_jwt: SecretStr | None = None
     search_mode: Literal["semantic", "keyword", "hybrid"] = "semantic"
     early_clarification: bool = False
+    cache_mode: Literal["off", "embedding", "retrieval", "answer"] = "off"
+    cache_ttl_seconds: int = Field(default=60, ge=1, le=300)
+    cache_entries: int = Field(default=128, ge=1, le=4096)
+    cache_bytes: int = Field(default=1048576, ge=1024, le=67108864)
+    generation_revision: str = Field(default="alias-1", min_length=1, max_length=100)
     candidates: int = Field(default=12, ge=1, le=100)
     rrf: int = Field(default=60, ge=1, le=1000)
     top_k: int = Field(default=4, ge=1, le=20)

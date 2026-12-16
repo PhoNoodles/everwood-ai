@@ -242,3 +242,26 @@ processes. See [the limits and operator SQL](architecture/0012-usage.md).
 Provider defaults are engineering settings, not verified account entitlements.
 Use direct logins as documented. Session identity distinguishes workers.
 Monitor expired reservations and delayed ingestion alongside provider invoices.
+
+## Exact cache experiment
+
+Apply 20261216001000_knowledge_revision.sql after the usage migration
+before upgrading API or worker, even with caching off. Verify the revision
+column and triggers in staging. Older images can run with the additive
+schema during rollback. Avoid mixing old and new behavior during evaluation.
+
+| Variable | Default | Setting |
+|---|---|---|
+| EVERWOOD_EARLY_CLARIFICATION | false | Check deterministic chat fragments after base resolution |
+| EVERWOOD_CACHE_MODE | off | off, embedding, retrieval or answer |
+| EVERWOOD_CACHE_TTL_SECONDS | 60 | 1–300, fixed lifetime from insertion |
+| EVERWOOD_CACHE_ENTRIES | 128 | 1–4096 entries per API process |
+| EVERWOOD_CACHE_BYTES | 1048576 | 1024–67108864 serialized bytes per process |
+| EVERWOOD_GENERATION_REVISION | alias-1 | Change with generator releases |
+
+Use synthetic fixtures. Recreate API processes after configuration changes.
+Restart all replicas to clear caches before restore, emergency erasure or
+out-of-band repairs. Budget additional memory for Python, timers and
+in-flight requests. Check provider identities after model changes. Follow
+[ADR 0014](architecture/0014-exact-cache.md) for the privacy boundary and
+[study 007](experiments/007-cache.md) for the local experiment.

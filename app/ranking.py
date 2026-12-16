@@ -5,9 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.cache import VECTOR, ExactCache, References
 from app.providers.models import Models
 from app.repositories.database import Access
-from app.repositories.retrieval import Hit, Index, keyword, semantic, still_visible
+from app.repositories.retrieval import Hit, Resolved, keyword, semantic, still_visible
 
 
 class Options(BaseModel):
@@ -47,16 +48,38 @@ def fuse(lists: list[list[Hit]], constant: int) -> list[Hit]:
 
 async def rank(
     access: Access,
-    index: Index,
+    index: Resolved,
     models: Models,
     question: str,
     options: Options,
     reranker: Reranker | None = None,
+    cache: ExactCache | None = None,
 ) -> list[Hit]:
     depth = max(options.k, options.candidates)
+    retrieval_key = None
+    if cache and cache.mode == "retrieval" and reranker is None:
+        retrieval_key = cache.key(access, index, question, options)
+        saved = cache.get(retrieval_key)
+        if saved:
+            current = await References.model_validate_json(saved).load(access, index)
+            if current:
+                cache.hits += 1
+                return current
+            cache.drop(retrieval_key)
+            return []
 
     async def dense() -> list[Hit]:
-        vector = await models.encoder(index.space).embed_query(question)
+        if cache and cache.mode == "embedding":
+            key = cache.key(access, index, question)
+            raw = cache.get(key)
+            if raw:
+                cache.hits += 1
+                vector = VECTOR.validate_json(raw)
+            else:
+                vector = await models.encoder(index.space).embed_query(question)
+                cache.put(key, VECTOR.dump_json(vector))
+        else:
+            vector = await models.encoder(index.space).embed_query(question)
         rows = await semantic(access, index, vector, depth)
         return [
             h
@@ -74,4 +97,8 @@ async def rank(
     if options.rerank:
         hits = (reranker or Overlap()).rank(question, hits)
     hits = hits[: options.k]
-    return hits if hits and await still_visible(access, index, hits) else []
+    if not hits or not await still_visible(access, index, hits):
+        return []
+    if cache and retrieval_key:
+        cache.put(retrieval_key, References.collect(hits).model_dump_json().encode())
+    return hits

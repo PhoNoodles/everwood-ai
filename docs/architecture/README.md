@@ -23,3 +23,5 @@ See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](fut
 [0012 · Persistent usage and shared limits](0012-usage.md) covers admission, cooldown and measurement.
 
 [0013 · Stateless business questions](0013-stateless.md) defines the MVP chat boundary.
+
+[0014 · Exact reuse behind authorization](0014-exact-cache.md) describes the optional process caches and transactional knowledge revisions.
