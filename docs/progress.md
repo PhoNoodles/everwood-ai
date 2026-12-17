@@ -12,6 +12,7 @@ using the [experiment index](experiments/README.md) and the current notes here.
 | Answer quality | [Attribution and partials](experiments/009-independent.md), [single-intent evaluation](experiments/010-intent.md) | Related requests, conditional refusals and broader attribution coverage |
 | Data lifecycle | [Withdrawal, recovery, audited purge and bounded PDF parsing](architecture/0011-retention.md), [concurrent withdrawal test](experiments/005-stateless.md#concurrent-withdrawal-drill) | Reconcile legacy replicas and test staging Storage |
 | Retrieval | [Windows, dimensions and thresholds](experiments/003-retrieval.md) | Larger corpus and new blind split before changing defaults |
+| Development secrets | [Ubuntu Bitwarden launcher](operations.md#ubuntu-development-with-bitwarden) with role filtering and offline Pydantic tests | File-based provisioning and QA helpers remain separate |
 | Operations | Docker, RLS, [tenant usage and admission](architecture/0012-usage.md), [load and recovery](experiments/004-operations.md), [Bookings contract](bookings.md) | Mixed traffic, full staging recovery and Bookings validation |
 
 Do not treat individual demonstrations or small evaluation sets as production

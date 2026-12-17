@@ -276,3 +276,71 @@ out-of-band repairs. Budget additional memory for Python, timers and
 in-flight requests. Check provider identities after model changes. Follow
 [ADR 0014](architecture/0014-exact-cache.md) for the privacy boundary and
 [study 007](experiments/007-cache.md) for the local experiment.
+
+## Ubuntu development with Bitwarden
+
+Run these commands at the repository root with Bash, uv and the Bitwarden
+Secrets Manager CLI (`bws` with [run support](https://bitwarden.com/help/secrets-manager-cli/)).
+Use a trusted checkout and shell. Prepare the environment before injecting secrets.
+
+```bash
+uv sync --locked
+scripts/dev-start.sh help
+scripts/dev-start.sh verify
+scripts/dev-start.sh api
+```
+
+Start `scripts/dev-start.sh worker` in a second terminal with the same provider
+settings. Help needs no token. Verification retrieves the development project
+and checks that both DSNs are nonblank. It starts no application and makes no
+database or inference requests. It cannot validate database identities or models.
+
+Keep application secrets in Bitwarden. Use the exact uppercase names below.
+The launcher clears inherited credentials it manages, including mixed-case
+spellings, and filters the injected credentials again before starting Python.
+Only the API needs `EVERWOOD_GROQ_KEY`. Only the worker needs
+`EVERWOOD_STORAGE_KEY` and `EVERWOOD_STORAGE_JWT`. Both use
+`EVERWOOD_GEMINI_KEY` when embedding with Gemini.
+
+Pydantic matches setting names without regard to case. Process values take
+precedence, but a repository-root `.env` can still supply missing settings,
+including credentials deliberately removed from a role's environment.
+Keep this checkout free of `.env` files when using the launcher. Supply
+non-secret settings through the shell. The launcher never writes a dotenv file.
+
+Use the read-only machine account for `everwood-ai-dev`
+(`1c321cf6-375d-47ee-a6bb-b52300788b3b`). Keep its single-line token at
+`~/.config/bws/everwood-ai-dev.token` in a private directory. The launcher
+requires a regular file owned by your effective user, mode 400 or 600, with
+no symlink at the final path. Keep the token out of command arguments and logs.
+
+| Mode | Required project key | Expected PostgreSQL login |
+|---|---|---|
+| api | `EVERWOOD_API_DSN` | `everwood_api` |
+| worker | `EVERWOOD_WORKER_DSN` | `everwood_worker` |
+
+Use DSNs reachable from the Ubuntu host. For the local sandbox that normally
+means loopback port 56592. Each process receives its own `EVERWOOD_DATABASE_URL`.
+Start with a migrated development database. Provisioning, demo and QA helpers
+still have their own file requirements. This launcher does not run them.
+
+Set non-secret options in each terminal before launch. For local Ollama with
+both models installed on the host, one example is
+
+```bash
+export EVERWOOD_ENVIRONMENT=production
+export EVERWOOD_EMBEDDING_PROVIDER=ollama EVERWOOD_EMBEDDING_MODEL=all-minilm:latest
+export EVERWOOD_DIMENSIONS=384 EVERWOOD_GENERATION_PROVIDER=ollama
+export EVERWOOD_CHUNK_CHARS=400 EVERWOOD_OVERLAP_CHARS=60
+```
+
+Here production mode limits exception details on the development host. For
+hosted development use the hosted settings above instead, including explicit
+`EVERWOOD_HOSTED_SYNTHETIC=true`. Store `EVERWOOD_GEMINI_KEY` for embedding and
+`EVERWOOD_GROQ_KEY` for generation in the project. Use synthetic content only.
+Optional worker archiving requires all three `EVERWOOD_STORAGE_*` settings.
+
+The launcher suppresses raw CLI diagnostics and restores application output.
+Check the CLI installation, account access and token permissions if injection
+fails. Never dump the environment for debugging. Restart both processes after
+rotation. See [ADR 0018](architecture/0018-development-secrets.md) for limits.

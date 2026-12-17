@@ -128,9 +128,14 @@ curl.exe http://127.0.0.1:8000/health/ready
 
 ### Linux
 
+For Ubuntu development with Bitwarden, see [the launcher guide](docs/operations.md#ubuntu-development-with-bitwarden).
+Use `scripts/dev-start.sh verify` to check injection before starting the API and worker.
+Keep application secrets in Bitwarden. A local `.env` can still supply missing settings.
+
+For a basic API startup without injected credentials, run
+
 ```bash
 uv sync --locked
-test -f .env || cp .env.example .env
 uv run python -m app
 ```
 
