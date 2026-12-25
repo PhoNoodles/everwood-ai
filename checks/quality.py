@@ -212,7 +212,7 @@ def matches_grade(key, grade):
 
 
 def measured(report):
-    return [row for row in report["rows"] if not row["infrastructure"]]
+    return [row for row in report["rows"] if row.get("infrastructure", True) is None]
 
 
 def grading_sheet(cases, reports, existing=None):
@@ -364,14 +364,50 @@ def changes(cases, report, sheet):
     return dict(found)
 
 
+def valid_index(row, cases):
+    return (
+        isinstance(row, dict)
+        and type(row.get("case")) is int
+        and 0 <= row["case"] < len(cases)
+    )
+
+
+def complete_coverage(cases, report):
+    rows = report.get("rows")
+    return (
+        bool(cases)
+        and isinstance(rows, list)
+        and len(rows) == len(cases)
+        and all(valid_index(row, cases) for row in rows)
+        and len({row["case"] for row in rows}) == len(cases)
+    )
+
+
 def decide(cases, report, sheet, *, improvement=True):
     """Apply the frozen rules. Harm outranks doubt, and doubt outranks success."""
+    if not complete_coverage(cases, report):
+        # Grade valid rows separately so duplicate indices cannot overwrite harm.
+        rows = report.get("rows")
+        for row in rows if isinstance(rows, list) else ():
+            if not valid_index(row, cases):
+                continue
+            try:
+                change = changes(cases, report | {"rows": [row]}, sheet)
+            except ValueError:
+                continue  # An ungraded row cannot establish a correction.
+            for kind in ("harmful", "lost"):
+                if kind in change:
+                    return {
+                        "verdict": "fail",
+                        "because": [f"{kind}: cases {change[kind]}"],
+                    }
+        return {"verdict": "inconclusive", "because": ["invalid case coverage"]}
     found = changes(cases, report, sheet)
     harm = [f"{k}: cases {found[k]}" for k in ("harmful", "lost") if k in found]
     if harm:
         return {"verdict": "fail", "because": harm}
     doubt = []
-    if not report["complete"] or "pending" in report:
+    if report.get("complete") is not True or "pending" in report:
         doubt.append("unfinished run")
     if failed := len(report["rows"]) - len(measured(report)):
         doubt.append(f"{failed} infrastructure errors")
@@ -623,6 +659,8 @@ def run(
     if not tag.isalnum():
         raise ValueError("Use an alphanumeric run name")
     path = RESULTS / f"quality-{name}-{tag}.json"
+    if resume and not path.exists():
+        raise FileNotFoundError("Cannot resume without a checkpoint")
     if path.exists() and not resume:
         raise FileExistsError("Use a new run name, or resume this one")
     candidate = None
@@ -640,6 +678,7 @@ def run(
         "reviewed_by": reviewed_by,
         "settings": config.model_dump(mode="json", include=RECORDED),
     }
+    checkpoint = resumable(path, header) if resume else None
     reasons = Reasons()
     events = logging.getLogger("app.api.limits")
     with TestClient(
@@ -655,8 +694,12 @@ def run(
                 installed, client, url, [model, embedding]
             )
             report = {**header, "complete": False, "retries": {}, "rows": []}
-            if resume and path.exists():
-                report = resumable(path, header)
+            if checkpoint is not None:
+                if checkpoint.get("models") != header["models"]:
+                    raise RuntimeError(
+                        "The saved run used different inputs. Model digests changed"
+                    )
+                report = checkpoint
             local = OllamaClient(
                 base_url=url,
                 model=model,
@@ -726,7 +769,7 @@ def measure(api, source, baseline, models, reasons, report, tenants, owners, pat
     report["complete"] = False
     outage = 0
     for i, case in enumerate(source["cases"]):
-        if i in rows and not rows[i]["infrastructure"]:
+        if i in rows and rows[i]["infrastructure"] is None:
             continue
         if i in rows:
             report["retries"][str(i)] = report["retries"].get(str(i), 0) + 1
@@ -742,13 +785,21 @@ def measure(api, source, baseline, models, reasons, report, tenants, owners, pat
                 raise
             # Keep the type only. Any failure here is the harness or its services.
             row = {"infrastructure": type(error).__name__}
-        report.pop("pending", None)
+        # Recorder sets sources before dispatch. A provider error, timeout or
+        # failed replay after that point cannot establish that no draft ran.
+        blocked = row["infrastructure"] and models.sources is not None
+        if blocked:
+            row["draft"] = models.raw
+        else:
+            report.pop("pending", None)
         report.setdefault("attempts", {}).setdefault(str(i), []).append(
             row["infrastructure"] or "measured"
         )
         rows[i] = {"case": i, "kind": case.get("kind", case.get("group")), **row}
         report["rows"] = [rows[n] for n in sorted(rows)]
         save(path, report)
+        if blocked:
+            raise RuntimeError(f"Case {i} has uncertain measurement. Stop for review")
         print("Completed case", i, row["infrastructure"] or "", flush=True)
         outage = outage + 1 if row["infrastructure"] else 0
         if outage == OUTAGE:
@@ -820,6 +871,10 @@ def table(columns):
 
 def show(cases, report, sheet, *, improvement):
     print(f"\n{report['set']}: candidate {report['candidate']}")
+    if not complete_coverage(cases, report):
+        result = decide(cases, report, sheet, improvement=improvement)
+        print("Invalid case coverage", result)
+        return result
     table(
         {
             "original validator": score(cases, report, sheet, "before"),

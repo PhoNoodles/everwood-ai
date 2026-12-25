@@ -29,7 +29,16 @@ match. A blank line can only be crossed by an exact copy.
 
 A PDF gives wrapped sentences and table rows the same line break. Joining rows
 would let "$25 Gold plan" support a wrong price. A respaced quote may therefore
-cross a break only where the text looks like one sentence:
+cross a break only where the text looks like one sentence.
+
+First compare both full lines. When both contain numbers, assume separate
+rows even if either value has a trailing note. This takes precedence over
+punctuation and capitalization. Narrow exceptions allow a split date with a
+year, a clock range, or a duration followed by a prepositional phrase and a
+separate clause. This can reject genuine prose containing multiple quantities.
+Exact copies still preserve the original layout.
+
+For other breaks the following signals apply.
 
 | Around the break | Respaced quote |
 |---|---|
@@ -109,7 +118,7 @@ The public API schema, database schema, prompt and retrieval are unchanged.
   after generation, or behind a cached answer, report evidence_changed.
 - Table detection uses line shape only. Rows written wholly in lower case
   without values, rows that end in punctuation and wide rows of plain words can
-  still be joined. About 1% of wrapped prose is refused.
+  still be joined. The earlier prose acceptance rate predates the stricter rule.
 - A few checks are stricter than before: "4 PM" no longer supports "4 a.m.", and
   "4:30" no longer supports "4".
 - Weaknesses that existed before this change are listed in
@@ -137,6 +146,14 @@ human judgment. The overall verdict checks the frozen commit and both model
 digests across sets. Missing proof leaves the study inconclusive unless harm
 already establishes failure.
 
+Qualification checks every case index against the dataset. Missing, duplicate
+or invalid indices preclude a pass. Each usable row in a damaged report is
+checked separately so a duplicate cannot hide a harmful change.
+
 A checkpoint before chat trades an extra local write for protection against
 repeating a possibly completed generation. A crash just before sending can
 also leave an unresolved attempt. Automatic recovery stops in either case.
+Only confirmed failures before generation can be retried. Once the recorder
+enters generation, a provider error or a later comparison failure leaves the
+case pending and preserves any available draft. A missing checkpoint cannot
+be resumed.

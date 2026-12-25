@@ -287,7 +287,7 @@ PARTIAL = reply("four", FEE, status="partial")
 def test_verdicts(
     rep: dict[str, Any], codes: dict[str, str], verdict: str, why: str
 ) -> None:
-    result = quality.decide(CASES, rep, graded(rep, **codes))
+    result = quality.decide(CASES[: len(rep["rows"])], rep, graded(rep, **codes))
     assert result["verdict"] == verdict
     assert why in " ".join(result["because"])
 
@@ -306,7 +306,7 @@ def test_policy_harm_overrides_a_correction() -> None:
 
 def test_regression_sets_pass_without_an_improvement() -> None:
     rep = report(SAME)
-    result = quality.decide(CASES, rep, graded(rep), improvement=False)
+    result = quality.decide(CASES[:1], rep, graded(rep), improvement=False)
     assert result["verdict"] == "pass"
 
 
@@ -447,7 +447,7 @@ def test_grade_evidence_is_immutable(change: dict[str, Any]) -> None:
     entry = next(iter(sheet["grades"].values()))
     entry.update(change)
     with pytest.raises(ValueError, match="valid grade"):
-        quality.decide(CASES, rep, sheet)
+        quality.decide(CASES[:1], rep, sheet)
     with pytest.raises(ValueError, match="Changed grading evidence"):
         quality.grading_sheet(CASES, [rep], sheet)
 
@@ -491,3 +491,43 @@ def test_model_mismatch_is_inconclusive(monkeypatch: pytest.MonkeyPatch) -> None
     results = {name: (identity(), {"verdict": "pass"}) for name in quality.SETS}
     results["intent"][0]["models"]["m"] = "3" * 64
     assert quality.overall(results) == "inconclusive"
+
+
+@pytest.mark.parametrize(
+    "indices",
+    [
+        [0],
+        [0, 0],
+        [0, 2],
+        [0, -1],
+        [0, True],
+        [0, 1.0],
+        [0, "1"],
+        [0, None],
+        [],
+        [0, 1, 1],
+    ],
+)
+def test_invalid_coverage_cannot_pass(indices: list[object]) -> None:
+    rep = report((NO, reply("four", FEE)), (NO, NO))
+    sheet = graded(rep)
+    rep["rows"] = [rep["rows"][min(n, 1)] | {"case": i} for n, i in enumerate(indices)]
+    result = quality.decide(CASES[:2], rep, sheet, improvement=False)
+    assert result["verdict"] == "inconclusive"
+    assert "coverage" in " ".join(result["because"])
+
+
+def test_duplicate_cannot_hide_harm() -> None:
+    rep = report((NO, reply("bad", FEE)))
+    sheet = graded(rep, bad="w")
+    other = report((NO, reply("four", FEE)))
+    sheet["grades"].update(graded(other)["grades"])
+    rep["rows"] += other["rows"]
+    assert quality.decide(CASES[:2], rep, sheet)["verdict"] == "fail"
+
+
+@pytest.mark.parametrize("state", ["", False, 0])
+def test_invalid_infrastructure_state_is_not_measured(state: object) -> None:
+    rep = report((NO, reply("four", FEE)))
+    rep["rows"][0]["infrastructure"] = state
+    assert quality.decide(CASES[:1], rep, graded(rep))["verdict"] == "inconclusive"

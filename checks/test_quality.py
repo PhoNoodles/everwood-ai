@@ -170,9 +170,24 @@ def test_a_cold_model_is_retried_before_measuring(study):
     assert len(ollama.questions) == 3 + 4
 
 
-def test_an_outage_is_not_a_quality_failure_and_can_be_resumed(study):
+@pytest.fixture
+def pre_generation(monkeypatch):
+    """Reject selected chat requests before any call to the model."""
+    failures = []
+    original = quality.TestClient.post
+
+    def post(self, url, **kwargs):
+        if url.endswith("/chat") and failures and failures.pop(0):
+            return httpx.Response(503)
+        return original(self, url, **kwargs)
+
+    monkeypatch.setattr(quality.TestClient, "post", post)
+    return failures
+
+
+def test_an_outage_is_not_a_quality_failure_and_can_be_resumed(study, pre_generation):
     start, ollama, _ = study
-    ollama.failures = [None, None, 500]
+    pre_generation.extend([False, True])
     report = start("outage")
     assert [r["infrastructure"] for r in report["rows"]] == [
         None,
@@ -190,9 +205,9 @@ def test_an_outage_is_not_a_quality_failure_and_can_be_resumed(study):
     assert again["rows"][0] == report["rows"][0]
 
 
-def test_repeated_outages_stop_early_and_keep_finished_answers(study):
-    start, ollama, folder = study
-    ollama.failures = [None, None, 500, 500, 500]
+def test_repeated_outages_stop_early_and_keep_finished_answers(study, pre_generation):
+    start, _, folder = study
+    pre_generation.extend([False, True, True, True])
     with pytest.raises(RuntimeError, match="resume"):
         start("down")
     saved = json.loads((folder / "quality-sample-down.json").read_text())
@@ -252,9 +267,9 @@ def test_missing_models_stop_before_any_work(study):
     assert not ollama.questions
 
 
-def test_multiple_failures_survive_partial_recovery(study, monkeypatch):
+def test_multiple_failures_survive_partial_recovery(study, monkeypatch, pre_generation):
     start, ollama, folder = study
-    ollama.failures = [None, 500, 500]
+    pre_generation.extend([True, True])
     start("retry")
     original = quality.ask
 
@@ -264,7 +279,7 @@ def test_multiple_failures_survive_partial_recovery(study, monkeypatch):
         return original(api, case, *args)
 
     monkeypatch.setattr(quality, "ask", interrupt)
-    ollama.failures = [None, 500]
+    pre_generation.append(True)
     with pytest.raises(KeyboardInterrupt):
         start("retry", resume=True)
     saved = quality.read(folder / "quality-sample-retry.json")
@@ -315,4 +330,49 @@ def test_missing_digest_stops_before_warmup(study, monkeypatch):
     monkeypatch.setattr(Ollama, "__call__", missing)
     with pytest.raises(RuntimeError, match="digest"):
         start("missing")
+    assert not ollama.questions
+
+
+@pytest.mark.parametrize("failure", ["after", "provider", "timeout", "replay"])
+def test_generation_failure_blocks_automatic_resume(study, monkeypatch, failure):
+    start, ollama, folder = study
+    if failure == "after":
+        original = quality.TestClient.post
+
+        def unavailable(self, url, **kwargs):
+            response = original(self, url, **kwargs)
+            return httpx.Response(503) if url.endswith("/chat") else response
+
+        monkeypatch.setattr(quality.TestClient, "post", unavailable)
+    elif failure == "provider":
+        ollama.failures = [None, 500]
+    elif failure == "timeout":
+        original_call = Ollama.__call__
+
+        def timeout(self, request):
+            response = original_call(self, request)
+            if len(self.questions) == 2:
+                raise httpx.ReadTimeout("uncertain")
+            return response
+
+        monkeypatch.setattr(Ollama, "__call__", timeout)
+    else:
+        monkeypatch.setattr(quality, "merchant_evidence", lambda *_: [])
+    with pytest.raises(RuntimeError, match="uncertain"):
+        start("blocked", source=SOURCE | {"cases": SOURCE["cases"][:1]})
+    saved = quality.read(folder / "quality-sample-blocked.json")
+    assert saved["pending"] == 0
+    assert not saved["complete"]
+    assert not quality.measured(saved)
+    if failure in ("after", "replay"):
+        assert saved["rows"][0]["draft"]
+    with pytest.raises(RuntimeError, match="uncertain"):
+        start("blocked", source=SOURCE | {"cases": SOURCE["cases"][:1]}, resume=True)
+    assert ollama.questions[1:] == [SOURCE["cases"][0]["question"]]
+
+
+def test_missing_checkpoint_is_not_a_fresh_run(study):
+    start, ollama, _ = study
+    with pytest.raises(FileNotFoundError):
+        start("missing", resume=True)
     assert not ollama.questions

@@ -311,29 +311,40 @@ def _wraps(before: str, after: str, longest: int) -> bool:
     say no: the quote is refused, as it was before breaks were tolerated.
     """
     before, after = " ".join(before.split()), " ".join(after.split())
-    if before[-1:] in ".,;:!?":
-        return True
     first = after.lstrip("([\"'\u2018\u201c")
     capital = first[:1].isupper()
-    if _CELL.search(before):
-        # A month or meridiem label alone does not prove a continuation.
-        # Require a plausible preceding value and rule out another row.
+    # Compare both lines, including values followed by annotations. A
+    # second quantity is ambiguous unless the two lines form a date or
+    # clock range, or a duration continues into a separate prose clause.
+    if re.search(r"\d", before) or _CELL.search(before):
         value = before.split()[-1]
-        if month := _MONTH.match(first):
-            if not capital and not _CELL.search(after):
-                return True  # e.g. "children under 5\nmay enter"
-            if not re.fullmatch(r"0?[1-9]|[12][0-9]|3[01]", value):
-                return False
+        if (month := _MONTH.match(first)) and re.fullmatch(
+            r"0?[1-9]|[12][0-9]|3[01]", value
+        ):
             rest = first[month.end() :]
-            return not _CELL.search(after) or bool(re.fullmatch(r" [0-9]{4}\.?", rest))
+            if re.fullmatch(r" [0-9]{4}\.?", rest) and not _MONTH.match(before):
+                return True
+            capital = False
         if suffix := re.match(r"[ap]\.?m\b\.?", first, re.I):
-            rest = first[suffix.end() :]
-            return bool(re.fullmatch(_CLOCK, value)) and (
-                not _CELL.search(after) or rest.startswith((" to ", " - ", " \u2013 "))
-            )
-        if capital or first[:1].isdigit() or first[:1] in "$\u20ac\u00a3":
+            if not re.fullmatch(_CLOCK, value):
+                return False
+            if first[suffix.end() :].startswith((" to ", " - ", " \u2013 ")):
+                return True
+            capital = False
+        # Example of wrapped prose: "14 days / before the booking, less a $5 fee."
+        if re.search(r"\d", first) and not (
+            re.search(rf"\d+ {_UNIT}$", before, re.I)
+            and re.match(r"(?:before|after|from|until|of) [^\d,;]+[,;] ", first)
+        ):
             return False
-        return not _CELL.search(after)
+        if _CELL.search(before):
+            if _CELL.search(after):
+                return False
+            if before[-1:] in ".,;:!?":
+                return True
+            return not capital and first[:1] not in "$\u20ac\u00a3"
+    if before[-1:] in ".,;:!?":
+        return True
     if not capital:
         return True
     # A capital is a name inside a full line, or the start of a row or sentence.

@@ -12,7 +12,7 @@ without accepting any wrong, unsupported or badly cited answer.
 
 ## What is known without a model
 
-The current validator tests were run unchanged against the original validator
+The initial validator tests were run unchanged against the original validator
 at dc2d893, using hand-written drafts.
 
 | Behaviour | Tests | Fail on original | Fail now |
@@ -31,10 +31,11 @@ The one joined-row failure is a rendered table whose neighbouring wrapped
 sentences the original refused. It did reject the joined rows. These are chosen
 examples. They show which rules changed, not how often a real model needs them.
 
-The rule that separates wrapped prose from table rows was measured on 111
+Before the annotated-row correction, the wrapping rule was measured on 111
 paragraphs from this repository's documentation, rendered as PDFs. It accepted
-547 of 552 respaced quotes across a line break. The other five are refused, as
-before this change.
+547 of 552 respaced quotes across a line break. The other five were refused.
+This historical
+measurement does not estimate the revised rule’s acceptance rate.
 
 ## What the first review changed
 
@@ -97,13 +98,16 @@ uv run python -m checks.quality qualify $r/quality-blind-fixed.json $r/quality-i
 ```
 
 Both models are loaded with neutral text before the first question. The report
-is saved after every answer. Three service failures in a row stop the run. Fix
-the service, then repeat the command with `--resume`. Reports record the
+is saved after every answer. Three consecutive failures before generation
+stop the run. For these failures, fix the service and repeat the command with
+`--resume` and the original tag. A missing checkpoint stops recovery.
+Reports record the
 candidate, reviewer, model digests, settings, retries and a dataset hash. They
 stay in the ignored evals/results directory.
 
 Each case retains its attempt outcomes. If a checkpoint still says `pending`,
-execution is uncertain. Preserve the report and stop for review. Do not replay
+generation may have run or a draft could not be measured. Preserve the
+report and stop for review. Do not replay
 the case or start another blind run. Edit only grading fields. Changing answer
 text or citation layout invalidates the grade.
 

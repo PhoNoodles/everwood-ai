@@ -294,3 +294,36 @@ def test_row_labels_are_not_date_or_clock_suffixes(body: str, quote: str) -> Non
 )
 def test_wrapped_suffix_context(body: str) -> None:
     assert check(body, body.replace("\n", " ")).sources[0].quote == body
+
+
+@pytest.mark.parametrize("pdf", [False, True])
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (["April", "25"], ["May", "40 (estimated)"]),
+        (["april", "$25"], ["may", "$40 each"]),
+        (["silver plan", "$25"], ["gold", "$40 per visit"]),
+        (["basic", "$25."], ["premium", "$40 each"]),
+        (["basic", "$25 each"], ["premium", "$40 each"]),
+        (["april", "$25"], ["may,", "$40 each"]),
+        (["silver plan", "$25"], ["gold plan,", "$40 each"]),
+    ],
+)
+def test_annotated_rows_do_not_share_values(
+    first: list[str], second: list[str], pdf: bool
+) -> None:
+    body = " ".join(first) + "\n" + " ".join(second)
+    if pdf:
+        table = {"table": [["Plan", "Price"], first, second]}
+        [(_, body)] = extract(
+            render("Prices", [[table]]),
+            "application/pdf",
+            Pipeline(size=3000, overlap=0),
+        )
+    exact = first[1] + "\n" + second[0]
+    assert exact in body
+    assert check(body, exact).sources[0].quote == exact
+    assert (
+        check(body, exact.replace("\n", " "), f"{second[0]} costs {first[1]}")
+        == Answer()
+    )
