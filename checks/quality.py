@@ -1,8 +1,10 @@
-"""Before/after grounding study on the blind set. Opt-in, local Ollama only.
+"""Paired grounding study. Opt-in, local Ollama and synthetic data only.
 
 One generated draft per question is judged by the original and the current
 validator, so model randomness cannot explain a difference between the arms.
-Reports hold synthetic text and stay in the ignored evals/results directory.
+People grade the answers and citations. The rules are frozen in
+evals/qualification.md. Reports quote synthetic text and stay in the ignored
+evals/results directory.
 """
 
 import argparse
@@ -14,7 +16,7 @@ import math
 import subprocess
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from types import ModuleType
 
@@ -23,10 +25,10 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.core.config import LogLevel, Settings
-from app.grounding import merchant_evidence, passages, review
+from app.grounding import SYSTEM, merchant_evidence, passages, review
 from app.main import create_app
-from app.providers.models import ModelError, Models
-from app.providers.ollama import OllamaClient
+from app.providers.models import ModelError, Models, Space
+from app.providers.ollama import OllamaClient, OllamaResponseError
 from app.repositories.database import database
 from app.repositories.retrieval import Hit
 from app.worker import Worker
@@ -35,16 +37,29 @@ from checks.test_workflow import business, create, settings
 
 BASELINE = "dc2d8939b4961e92719ee80793446d71f9a28a5c"
 ROOT = Path(__file__).resolve().parents[1]
-DATASET = ROOT / "evals/blind.json"
 RESULTS = ROOT / "evals/results"
+FREEZE = ROOT / "evals/freeze.json"
+FROZEN = [
+    "app",
+    "checks",
+    "evals",
+    ":(exclude)evals/freeze.json",
+    "pyproject.toml",
+    "supabase",
+    "uv.lock",
+]
+# Passages per question. The earlier sets keep the depth of their own studies.
+SETS = {"blind": 4, "independent": 2, "intent": 2}
 SUBSTANTIVE = ("answered", "partial")
+COMPLETENESS = ("complete", "incomplete", "wrong")
+OUTAGE = 3
 
 
-def git(*args):
+def git(*args, root=ROOT):
     return subprocess.run(  # noqa: S603
         ["git", *args],  # noqa: S607
         check=True,
-        cwd=ROOT,
+        cwd=root,
         capture_output=True,
     ).stdout.decode("utf8")
 
@@ -59,11 +74,62 @@ def baseline_validator():
     return module
 
 
+def check_freeze(manifest, root=ROOT):
+    """Require the frozen paths to match the candidate commit exactly."""
+    paths = manifest["paths"]
+    changed = git("diff", "--name-only", manifest["candidate"], "--", *paths, root=root)
+    new = git("ls-files", "--others", "--exclude-standard", "--", *paths, root=root)
+    if names := sorted({*changed.split(), *new.split()}):
+        raise RuntimeError("Changed since the freeze: " + ", ".join(names))
+
+
+def freeze(paths, root=ROOT):
+    """Name the current commit as the candidate. Its frozen files must be committed."""
+    manifest = {"candidate": git("rev-parse", "HEAD", root=root).strip()}
+    manifest["paths"] = list(paths)
+    try:
+        check_freeze(manifest, root=root)
+    except RuntimeError as error:
+        raise RuntimeError("Commit these files first. " + str(error)) from None
+    return manifest
+
+
+def fingerprint(source):
+    # Hash the parsed content, because Git may change line endings on Windows.
+    return hashlib.sha256(json.dumps(source, sort_keys=True).encode()).hexdigest()
+
+
+def load(name):
+    """Read a set. Earlier sets label whole documents instead of passages."""
+    source = json.loads((ROOT / f"evals/{name}.json").read_text(encoding="utf8"))
+    texts = {d["id"]: d.get("text") for d in source["documents"]}
+    for case in source["cases"]:
+        case["evidence"] = [
+            e
+            if isinstance(e, dict)
+            else {"document": e, "page": None, "text": texts[e]}
+            for e in case["evidence"]
+        ]
+    return source
+
+
+def cases_for(report):
+    source = load(report["set"])
+    if fingerprint(source) != report["dataset"]:
+        raise ValueError("The report used another version of this set")
+    return source["cases"]
+
+
 # Scoring
 
 
 def flat(text):
-    for curly, straight in {"\u2018": "'", "\u2019": "'"}.items():
+    for curly, straight in {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+    }.items():
         text = text.replace(curly, straight)
     return " ".join(text.split()).casefold()
 
@@ -84,100 +150,240 @@ def rate(hits, total):
     ]
 
 
+def expected(case):
+    # ADR 0017 sends independent questions back even when both have answers.
+    if case["answer"] is None or case.get("group") == "multi":
+        return "insufficient"
+    return "partial" if case.get("partial") else "answered"
+
+
+def coverage(case, hits):
+    """Was the labelled evidence retrieved in one chunk, across several, or not?"""
+    if not case["evidence"]:
+        return None
+    pages = defaultdict(dict)
+    for h in hits:
+        pages[h["document"], h["page"]][h["ordinal"]] = flat(h["body"])
+    labels = [((e["document"], e["page"]), flat(e["text"])) for e in case["evidence"]]
+    for page, chunks in pages.items():
+        if any(all(p == page and t in c for p, t in labels) for c in chunks.values()):
+            return "single"
+    joined = {page: joins(chunks) for page, chunks in pages.items()}
+    if all(any(t in run for run in joined.get(p, [])) for p, t in labels):
+        return "distributed"
+    return "missing"
+
+
+def joins(chunks):
+    """Merge neighbouring chunks, removing the text that they share."""
+    runs = []
+    last = None
+    for ordinal in sorted(chunks):
+        text = chunks[ordinal]
+        if last is not None and ordinal == last + 1:
+            shared = next(
+                (n for n in range(len(text), 4, -1) if runs[-1].endswith(text[:n])), 0
+            )
+            runs[-1] += text[shared:] if shared else " " + text
+        else:
+            runs.append(text)
+        last = ordinal
+    return runs
+
+
 def grade_key(case, answer):
-    return f"{case:02d}-{hashlib.sha256(flat(answer).encode()).hexdigest()[:12]}"
+    citations = sorted(
+        f"{c['document']}|{c['page']}|{flat(c['quote'])}" for c in answer["citations"]
+    )
+    parts = [flat(answer["answer"]), *citations]
+    digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]
+    return f"{case:02d}-{digest}"
+
+
+def measured(report):
+    return [row for row in report["rows"] if not row["infrastructure"]]
 
 
 def grading_sheet(cases, reports, existing=None):
     """List each distinct answer once, without saying which arm produced it."""
-    hashes = {r["dataset"]["sha256"] for r in reports}
+    hashes = {r["dataset"] for r in reports}
     if existing:
         hashes.add(existing["dataset"])
     if len(hashes) != 1:
         raise ValueError("Reports and grades must use one dataset")
     grades = dict(existing["grades"]) if existing else {}
     for report in reports:
-        for row in report["rows"]:
+        for row in measured(report):
+            case = cases[row["case"]]
             for arm in (row["before"], row["after"]):
                 if arm["status"] not in SUBSTANTIVE:
                     continue
-                case = cases[row["case"]]
                 grades.setdefault(
-                    grade_key(row["case"], arm["answer"]),
+                    grade_key(row["case"], arm),
                     {
                         "question": case["question"],
                         "reference": case["answer"],
+                        "optional": case.get("note"),
                         "answer": arm["answer"],
-                        "quotes": [c["quote"] for c in arm["citations"]],
-                        "correct": None,
+                        "completeness": None,
                         "unsupported": None,
+                        "fully_cited": None,
+                        "citations": [
+                            {**c, "supports": None} for c in arm["citations"]
+                        ],
                     },
                 )
     return {"dataset": hashes.pop(), "grades": dict(sorted(grades.items()))}
 
 
-def accurate(citation, evidence):
-    """The quote must show, or be part of, a labelled passage on that page."""
-    quote = flat(citation["quote"])
-    return any(
-        (citation["document"], citation["page"]) == (e["document"], e["page"])
-        and (flat(e["text"]) in quote or quote in flat(e["text"]))
-        for e in evidence
+def valid(grade):
+    return (
+        bool(grade)
+        and grade["completeness"] in COMPLETENESS
+        and type(grade["unsupported"]) is bool
+        and type(grade["fully_cited"]) is bool
+        and all(type(c["supports"]) is bool for c in grade["citations"])
     )
 
 
-def score(cases, report, sheet, arm):
-    if sheet["dataset"] != report["dataset"]["sha256"]:
+def grades_for(report, sheet):
+    """Match every shown answer to a finished grade, or stop."""
+    if sheet["dataset"] != report["dataset"]:
         raise ValueError("Grades belong to another dataset")
-    counts = Counter()
-    reasons, missed = Counter(), Counter()
-    waiting = set()
-    for row in report["rows"]:
-        case, result = cases[row["case"]], row[arm]
-        status = result["status"]
-        answerable = case["answer"] is not None
-        counts["answerable" if answerable else "unanswerable"] += 1
-        counts["errors"] += status == "error"
-        if status == "insufficient":
-            counts["false_refusals" if answerable else "abstentions"] += 1
-            counts["refused_with_evidence"] += answerable and row["retrieved"]
-        if arm == "after" and row["reason"]:
-            reasons[row["reason"]] += 1
-            if answerable:
-                missed[row["reason"]] += 1
-        if status not in SUBSTANTIVE:
-            continue
-        counts["substantive"] += 1
-        counts["citations"] += len(result["citations"])
-        counts["accurate"] += sum(
-            accurate(c, case["evidence"]) for c in result["citations"]
-        )
-        key = grade_key(row["case"], result["answer"])
-        grade = sheet["grades"].get(key, {})
-        if not all(type(grade.get(f)) is bool for f in ("correct", "unsupported")):
-            waiting.add(key)
-            continue
-        counts["unsupported"] += grade["unsupported"]
-        expected = "partial" if case.get("partial") else "answered"
-        counts["correct"] += (
-            answerable
-            and status == expected
-            and grade["correct"]
-            and not grade["unsupported"]
-        )
+    found, waiting = {}, set()
+    for row in measured(report):
+        for name in ("before", "after"):
+            if row[name]["status"] not in SUBSTANTIVE:
+                continue
+            key = grade_key(row["case"], row[name])
+            grade = sheet["grades"].get(key)
+            if not valid(grade):
+                waiting.add(key)
+            found[row["case"], name] = grade
     if waiting:
-        raise ValueError(f"{len(waiting)} answers still need a true/false grade")
+        raise ValueError("Answers that need a valid grade: " + ", ".join(waiting))
+    return found
+
+
+def sound(grade):
+    return grade["completeness"] == "complete" and not grade["unsupported"]
+
+
+def score(cases, report, sheet, arm):
+    grades = grades_for(report, sheet)
+    n = Counter()
+    by_evidence, reasons = Counter(), Counter()
+    for row in measured(report):
+        want, got = expected(cases[row["case"]]), row[arm]["status"]
+        answerable = want != "insufficient"
+        n["questions"] += 1
+        n["answerable" if answerable else "to_decline"] += 1
+        n["partials"] += want == "partial"
+        n["malformed"] += got == "malformed"
+        if got == "insufficient":
+            n["refused" if answerable else "declined"] += 1
+            if answerable:
+                by_evidence[row["evidence"]] += 1
+        if arm == "after" and row["reason"] and answerable:
+            reasons[row["reason"]] += 1
+        if got not in SUBSTANTIVE:
+            continue
+        grade = grades[row["case"], arm]
+        n["answers"] += 1
+        n["unsupported"] += grade["unsupported"]
+        n["fully_cited"] += grade["fully_cited"]
+        n["citations"] += len(grade["citations"])
+        n["supporting"] += sum(c["supports"] for c in grade["citations"])
+        if answerable:
+            n["correct"] += sound(grade) and got == want
+            n["correct_partials"] += sound(grade) and got == want == "partial"
+            n["wrong_status"] += sound(grade) and got != want
+            n["incomplete"] += (
+                grade["completeness"] == "incomplete" and not grade["unsupported"]
+            )
+    failed = len(report["rows"]) - n["questions"]
     return {
-        "correct_answers": rate(counts["correct"], counts["answerable"]),
-        "false_refusals": rate(counts["false_refusals"], counts["answerable"]),
-        "refused_with_evidence": counts["refused_with_evidence"],
-        "unsupported_claims": rate(counts["unsupported"], counts["substantive"]),
-        "citation_accuracy": rate(counts["accurate"], counts["citations"]),
-        "correct_abstentions": rate(counts["abstentions"], counts["unanswerable"]),
-        "errors": rate(counts["errors"], len(report["rows"])),
-        "reasons": dict(reasons),
-        "false_refusal_reasons": dict(missed),
+        "correct_answers": rate(n["correct"], n["answerable"]),
+        "correct_partials": rate(n["correct_partials"], n["partials"]),
+        "incomplete_answers": rate(n["incomplete"], n["answerable"]),
+        "wrong_status": rate(n["wrong_status"], n["answerable"]),
+        "false_refusals": rate(n["refused"], n["answerable"]),
+        "unsupported_claims": rate(n["unsupported"], n["answers"]),
+        "citation_accuracy": rate(n["supporting"], n["citations"]),
+        "fully_cited": rate(n["fully_cited"], n["answers"]),
+        "correct_declines": rate(n["declined"], n["to_decline"]),
+        "malformed_drafts": rate(n["malformed"], n["questions"]),
+        "infrastructure_errors": rate(failed, len(report["rows"])),
+        "refused_by_evidence": dict(by_evidence),
+        "false_refusal_reasons": dict(reasons),
     }
+
+
+def changes(cases, report, sheet):
+    """Classify every question whose outcome depends on the validator."""
+    grades = grades_for(report, sheet)
+    found = defaultdict(list)
+    for row in measured(report):
+        i = row["case"]
+        want = expected(cases[i])
+        before, after = (row[a]["status"] in SUBSTANTIVE for a in ("before", "after"))
+        if after and not before:
+            grade = grades[i, "after"]
+            # A sound answer to two questions breaks policy, but misleads nobody.
+            if (
+                cases[i]["answer"] is None
+                or grade["completeness"] == "wrong"
+                or grade["unsupported"]
+                or not grade["fully_cited"]
+            ):
+                found["harmful"].append(i)
+            elif (
+                sound(grade)
+                and row["after"]["status"] == want
+                and all(c["supports"] for c in grade["citations"])
+            ):
+                found["corrected"].append(i)
+            else:
+                found["accepted, not a full correction"].append(i)
+        elif before and not after:
+            good = want != "insufficient" and sound(grades[i, "before"])
+            found["lost" if good else "rejected"].append(i)
+    return dict(found)
+
+
+def decide(cases, report, sheet, *, improvement=True):
+    """Apply the frozen rules. Harm outranks doubt, and doubt outranks success."""
+    found = changes(cases, report, sheet)
+    harm = [f"{k}: cases {found[k]}" for k in ("harmful", "lost") if k in found]
+    if harm:
+        return {"verdict": "fail", "because": harm}
+    doubt = []
+    if not report["complete"]:
+        doubt.append("unfinished run")
+    if failed := len(report["rows"]) - len(measured(report)):
+        doubt.append(f"{failed} infrastructure errors")
+    if report["sampling"] != "fixed":
+        doubt.append("sampling was not fixed")
+    if improvement and "corrected" not in found:
+        doubt.append("no corrected false refusal")
+    if doubt:
+        return {"verdict": "inconclusive", "because": doubt}
+    count = len(found.get("corrected", []))
+    return {"verdict": "pass", "because": [f"{count} corrected, none harmful or lost"]}
+
+
+def overall(results):
+    verdicts = {result["verdict"] for _, result in results.values()}
+    if "fail" in verdicts:
+        return "fail"
+    origins = [(r["candidate"], r["models"]) for r, _ in results.values()]
+    if (
+        set(results) != set(SETS)
+        or verdicts != {"pass"}
+        or any(origin != origins[0] for origin in origins)
+    ):
+        return "inconclusive"
+    return "pass"
 
 
 # Running
@@ -186,14 +392,26 @@ def score(cases, report, sheet, arm):
 class Recorder(Models):
     """Keep the raw drafts that production deliberately discards."""
 
-    draft = None
+    sources = raw = None
+    empty = False
+
+    def reset(self):
+        self.sources = self.raw = None
+        self.empty = False
 
     async def answer(self, system, question):
-        self.draft = None
-        self.draft = [json.loads(question)["sources"], None]
-        raw = await super().answer(system, question)
-        self.draft[1] = raw
-        return raw
+        self.sources = [s["text"] for s in json.loads(question)["sources"]]
+        try:
+            self.raw = await super().answer(system, question)
+        except ModelError as error:
+            # The server replied, but the model stopped without any content.
+            cause = error.__context__
+            self.empty = (
+                isinstance(cause, OllamaResponseError)
+                and str(cause) == "Incomplete generation"
+            )
+            raise
+        return self.raw
 
 
 class Reasons(logging.Handler):
@@ -206,7 +424,7 @@ class Reasons(logging.Handler):
             self.last = record.refusal
 
 
-def arm(answer, owners):
+def shown(answer, owners):
     return {
         "status": answer["status"],
         "answer": answer["answer"],
@@ -221,6 +439,17 @@ def arm(answer, owners):
     }
 
 
+def malformed():
+    return {"status": "malformed", "answer": "", "citations": []}
+
+
+def replay(verify, raw, hits, owners):
+    try:
+        return shown(verify(raw, hits).model_dump(), owners)
+    except ModelError:
+        return malformed()
+
+
 async def installed(client, url, names):
     response = await client.get(url + "/api/tags")
     response.raise_for_status()
@@ -228,6 +457,25 @@ async def installed(client, url, names):
     if missing := [n for n in names if n not in found]:
         raise RuntimeError("Install with ollama pull: " + ", ".join(missing))
     return {n: found[n] for n in names}
+
+
+async def warm_up(models):
+    """Load both models with text that belongs to no evaluation set."""
+    text = "The sample shop is open on Monday."
+    question = "Is the sample shop open on Monday?"
+    payload = json.dumps(
+        {"question": question, "sources": [{"source": 1, "text": text}]}
+    )
+    for attempt in range(3):
+        try:
+            space = Space.configured(models.settings)
+            await models.encoder(space).embed_query(question)
+            await models.generator.generate_answer(payload, system=SYSTEM)
+            return
+        except Exception as error:
+            # A cold model can take longer to load than one request allows.
+            print("Warm-up attempt", attempt + 1, type(error).__name__, flush=True)
+    raise RuntimeError("The local models did not become ready")
 
 
 async def ingest(versions, models):
@@ -240,35 +488,23 @@ async def ingest(versions, models):
                     break
 
 
-def run(
-    tag,
-    *,
-    dataset=DATASET,
-    sampling="fixed",
-    k=4,
-    model="qwen3.6:latest",
-    embedding="all-minilm:latest",
-    dimensions=384,
-    url="http://127.0.0.1:11434",
-    transport=None,
-):
-    if not tag.isalnum():
-        raise ValueError("Use an alphanumeric run name")
-    path = RESULTS / f"quality-{tag}.json"
-    if path.exists():
-        raise FileExistsError("Use a new run name")
-    data = dataset.read_bytes()
-    source = json.loads(data)
-    baseline = baseline_validator()
-    config = Settings(
+def configuration(k, model, embedding, dimensions, url):
+    # Everything that affects answers is explicit, so a local .env cannot change it.
+    return Settings(
         database_url=SecretStr(settings().database_url.get_secret_value()),
         hosted_synthetic=False,
         embedding_provider="ollama",
         embedding_model=embedding,
+        embedding_revision="alias-1",
         dimensions=dimensions,
         generation_provider="ollama",
         ollama_model=model,
         ollama_base_url=url,
+        ollama_num_ctx=4096,
+        ollama_num_predict=512,
+        ollama_think=False,
+        ollama_timeout=120,
+        ollama_keep_alive="30m",
         embedding_rpm=6000,
         generation_rpm=6000,
         request_rpm=6000,
@@ -278,6 +514,8 @@ def run(
         batch_size=16,
         search_mode="semantic",
         top_k=k,
+        candidates=12,
+        rrf=60,
         cache_mode="off",
         single_flight=False,
         early_clarification=False,
@@ -287,32 +525,74 @@ def run(
         storage_jwt=None,
         log_level=LogLevel.WARNING,
     )
-    report = {
-        "dataset": {
-            "path": dataset.name,
-            # Git may check the file out with CRLF on Windows.
-            "sha256": hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest(),
-        },
-        "commit": git("rev-parse", "HEAD").strip(),
-        "uncommitted_changes": bool(git("status", "--porcelain", "app").strip()),
+
+
+RECORDED = {
+    "embedding_model",
+    "dimensions",
+    "ollama_model",
+    "ollama_num_ctx",
+    "ollama_num_predict",
+    "ollama_think",
+    "chunk_chars",
+    "overlap_chars",
+    "search_mode",
+    "top_k",
+}
+
+
+def save(path, report):
+    """Replace the file in one step, so an interruption keeps the last state."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_suffix(".partial")
+    draft.write_text(json.dumps(report, indent=2), encoding="utf8")
+    draft.replace(path)
+
+
+def resumable(path, header):
+    old = json.loads(path.read_text(encoding="utf8"))
+    if {k: old.get(k) for k in header} != header:
+        raise RuntimeError("The saved run used different inputs. Use a new run name")
+    return old
+
+
+def run(
+    name,
+    tag,
+    *,
+    source=None,
+    sampling="fixed",
+    reviewed_by=None,
+    resume=False,
+    model="qwen3.6:latest",
+    embedding="all-minilm:latest",
+    dimensions=384,
+    url="http://127.0.0.1:11434",
+    transport=None,
+):
+    if name == "blind" and sampling != "fixed":
+        raise ValueError("Compare sampling on the regression sets only")
+    if name == "blind" and not reviewed_by:
+        raise ValueError("Record the independent review before using the blind set")
+    if not tag.isalnum():
+        raise ValueError("Use an alphanumeric run name")
+    path = RESULTS / f"quality-{name}-{tag}.json"
+    if path.exists() and not resume:
+        raise FileExistsError("Use a new run name, or resume this one")
+    candidate = None
+    if source is None:
+        candidate = verify_freeze()["candidate"]
+        source = load(name)
+    baseline = baseline_validator()
+    config = configuration(SETS.get(name, 4), model, embedding, dimensions, url)
+    header = {
+        "set": name,
+        "dataset": fingerprint(source),
+        "candidate": candidate,
         "baseline": BASELINE,
         "sampling": sampling,
-        "settings": config.model_dump(
-            mode="json",
-            include={
-                "embedding_model",
-                "dimensions",
-                "ollama_model",
-                "ollama_num_ctx",
-                "ollama_num_predict",
-                "ollama_think",
-                "chunk_chars",
-                "overlap_chars",
-                "search_mode",
-                "top_k",
-            },
-        ),
-        "rows": [],
+        "reviewed_by": reviewed_by,
+        "settings": config.model_dump(mode="json", include=RECORDED),
     }
     reasons = Reasons()
     events = logging.getLogger("app.api.limits")
@@ -325,9 +605,12 @@ def run(
         events.addHandler(reasons)
         client = httpx.AsyncClient(timeout=config.ollama_timeout, transport=transport)
         try:
-            report["models"] = api.portal.call(
+            header["models"] = api.portal.call(
                 installed, client, url, [model, embedding]
             )
+            report = {**header, "complete": False, "retries": {}, "rows": []}
+            if resume and path.exists():
+                report = resumable(path, header)
             local = OllamaClient(
                 base_url=url,
                 model=model,
@@ -341,20 +624,22 @@ def run(
                 local.grounded_temperature = None
             models = Recorder(config, client, local)
             api.app.state.models = models
-            evaluate(api, source, baseline, models, reasons, report)
+            api.portal.call(warm_up, models)
+            models.reset()
+            tenants, owners = prepare(api, source, models)
+            measure(
+                api, source, baseline, models, reasons, report, tenants, owners, path
+            )
         finally:
             events.removeHandler(reasons)
             events.setLevel(previous[0])
             events.propagate = previous[1]
             api.portal.call(client.aclose)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report, indent=2), encoding="utf8")
     return path
 
 
-def evaluate(api, source, baseline, models, reasons, report):
-    tenants = {}
-    owners = {}
+def prepare(api, source, models):
+    tenants, owners = {}, {}
     for document in source["documents"]:
         name = document["tenant"]
         if name not in tenants:
@@ -381,111 +666,219 @@ def evaluate(api, source, baseline, models, reasons, report):
         rows = api.get(base + "/documents", headers=admin).json()
         if any(r["processing_status"] != "ready" for r in rows):
             raise RuntimeError("Ingestion failed")
+    return tenants, owners
+
+
+def measure(api, source, baseline, models, reasons, report, tenants, owners, path):
+    """Ask each question once, saving after every answer."""
+    done = {row["case"]: row for row in measured(report)}
+    report["complete"] = False
+    outage = 0
     for i, case in enumerate(source["cases"]):
-        _, customer, base = tenants[case["tenant"]]
-        body = {"question": case["question"]}
-        search = api.post(base + "/search", headers=customer, json=body)
-        search.raise_for_status()
-        hits = [Hit.model_validate(h) for h in search.json()]
-        models.draft = reasons.last = None
-        started = time.perf_counter()
-        response = api.post(base + "/chat", headers=customer, json=body)
-        elapsed = round(1000 * (time.perf_counter() - started), 1)
-        failed = {"status": "error", "answer": "", "citations": []}
-        after = failed if response.is_error else arm(response.json(), owners)
-        before = after
-        raw = None
-        if models.draft and models.draft[1] is not None:
-            sources, raw = models.draft
-            used = merchant_evidence(case["question"], passages(hits))
-            if [h.body for h in used] != [s["text"] for s in sources]:
-                raise RuntimeError("Replay passages differ from the generated ones")
-            before = replay(baseline.verify, raw, used, owners) or failed
-            current = replay(lambda *a: review(*a).answer, raw, used, owners) or failed
-            if current != after:
-                raise RuntimeError("Replay differs from the public answer")
-        report["rows"].append(
-            {
-                "case": i,
-                "kind": case.get("kind"),
-                "retrieved": bool(case["evidence"])
-                and all(
-                    any(
-                        owners[str(h.version)] == e["document"]
-                        and h.page == e["page"]
-                        and flat(e["text"]) in flat(h.body)
-                        for h in hits
-                    )
-                    for e in case["evidence"]
-                ),
-                "http_status": response.status_code,
-                "reason": reasons.last,
-                "before": before,
-                "after": after,
-                "elapsed_ms": elapsed,
-                "draft": raw,
-            }
-        )
-        print("Completed case", i, flush=True)
-
-
-def replay(verify, raw, hits, owners):
-    try:
-        return arm(verify(raw, hits).model_dump(), owners)
-    except ModelError:
-        return None
-
-
-def show(cases, report, sheet):
-    print(f"commit {report['commit'][:7]}, sampling {report['sampling']}")
-    scores = {a: score(cases, report, sheet, a) for a in ("before", "after")}
-    print(f"{'measure':24}{'before':>28}{'after':>28}")
-    for name, value in scores["before"].items():
-        cells = [value, scores["after"][name]]
-        if isinstance(value, list):
-            cells = [
-                f"{h}/{n}" + (f" ({low:.0%}-{high:.0%})" if n else "")
-                for h, n, low, high in cells
-            ]
-        elif isinstance(value, dict):
+        if i in done:
             continue
-        print(f"{name:24}{cells[0]!s:>28}{cells[1]!s:>28}")
-    print("refusal reasons", scores["after"]["reasons"])
-    print("false refusal reasons", scores["after"]["false_refusal_reasons"])
-    changed = [r for r in report["rows"] if r["before"] != r["after"]]
-    print("changed cases", [r["case"] for r in changed])
-    times = sorted(r["elapsed_ms"] for r in report["rows"])
-    print("p50/p95 ms", times[len(times) // 2], times[math.ceil(0.95 * len(times)) - 1])
+        if any(row["case"] == i for row in report["rows"]):
+            report["retries"][str(i)] = report["retries"].get(str(i), 0) + 1
+        models.reset()
+        reasons.last = None
+        _, customer, base = tenants[case["tenant"]]
+        try:
+            row = ask(api, case, base, customer, baseline, models, reasons, owners)
+        except Exception as error:
+            # Keep the type only. Any failure here is the harness or its services.
+            row = {"infrastructure": type(error).__name__}
+        done[i] = {"case": i, "kind": case.get("kind", case.get("group")), **row}
+        report["rows"] = [done[n] for n in sorted(done)]
+        save(path, report)
+        print("Completed case", i, row["infrastructure"] or "", flush=True)
+        outage = outage + 1 if row["infrastructure"] else 0
+        if outage == OUTAGE:
+            raise RuntimeError("Services are failing. Fix them, then use --resume")
+    report["complete"] = len(measured(report)) == len(source["cases"])
+    save(path, report)
+
+
+def ask(api, case, base, customer, baseline, models, reasons, owners):
+    body = {"question": case["question"]}
+    search = api.post(base + "/search", headers=customer, json=body)
+    if search.is_error:
+        return {"infrastructure": f"search_{search.status_code}"}
+    hits = [Hit.model_validate(h) for h in search.json()]
+    started = time.perf_counter()
+    response = api.post(base + "/chat", headers=customer, json=body)
+    elapsed = round(1000 * (time.perf_counter() - started), 1)
+    if response.is_error and not (models.empty or reasons.last == "malformed_draft"):
+        return {"infrastructure": f"chat_{response.status_code}"}
+    after = malformed() if response.is_error else shown(response.json(), owners)
+    before = after
+    if models.raw is not None:
+        used = merchant_evidence(case["question"], passages(hits))
+        if [h.body for h in used] != models.sources:
+            return {"infrastructure": "replay_passages_differ"}
+        before = replay(baseline.verify, models.raw, used, owners)
+        if after != replay(lambda *a: review(*a).answer, models.raw, used, owners):
+            return {"infrastructure": "replay_answer_differs"}
+    found = [
+        {
+            "document": owners[str(h.version)],
+            "page": h.page,
+            "ordinal": h.ordinal,
+            "body": h.body,
+        }
+        for h in hits
+    ]
+    return {
+        "infrastructure": None,
+        "evidence": coverage(case, found),
+        "reason": reasons.last,
+        "before": before,
+        "after": after,
+        "elapsed_ms": elapsed,
+        "draft": models.raw,
+    }
+
+
+# Reporting
+
+
+def table(columns):
+    names, scores = zip(*columns.items(), strict=True)
+    print(f"{'':24}" + "".join(f"{n:>26}" for n in names))
+    for measure_name, value in scores[0].items():
+        if isinstance(value, dict):
+            continue
+        cells = [
+            f"{h}/{n}" + (f" ({low:.0%}-{high:.0%})" if n else "")
+            for h, n, low, high in (s[measure_name] for s in scores)
+        ]
+        print(f"{measure_name:24}" + "".join(f"{c:>26}" for c in cells))
+    for name, result in columns.items():
+        print(name, "refused by evidence", result["refused_by_evidence"])
+        if result["false_refusal_reasons"]:
+            print(name, "false refusal reasons", result["false_refusal_reasons"])
+
+
+def show(cases, report, sheet, *, improvement):
+    print(f"\n{report['set']}: candidate {report['candidate']}")
+    table(
+        {
+            "original validator": score(cases, report, sheet, "before"),
+            "current validator": score(cases, report, sheet, "after"),
+        }
+    )
+    grades = grades_for(report, sheet)
+    for kind, found in changes(cases, report, sheet).items():
+        for i in found:
+            grade = grades.get((i, "after")) or grades[i, "before"]
+            summary = {k: grade[k] for k in ("completeness", "unsupported")}
+            print(f"  {kind}: case {i} {summary} {cases[i]['question']}")
+    if report["retries"]:
+        print("  retried after infrastructure errors:", report["retries"])
+    times = sorted(r["elapsed_ms"] for r in measured(report))
+    if times:
+        slow = times[math.ceil(0.95 * len(times)) - 1]
+        print(f"  p50/p95 ms {times[len(times) // 2]} / {slow}")
+    result = decide(cases, report, sheet, improvement=improvement)
+    print(f"  verdict {result['verdict']}: {'; '.join(result['because'])}")
+    return result
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf8"))
+
+
+def sheet_path(name):
+    return RESULTS / f"grades-{name}.json"
+
+
+def grade(reports):
+    for name in dict.fromkeys(r["set"] for r in reports):
+        path = sheet_path(name)
+        old = read(path) if path.exists() else None
+        same = [r for r in reports if r["set"] == name]
+        cases = cases_for(same[0])
+        sheet = grading_sheet(cases, same, old)
+        path.write_text(json.dumps(sheet, indent=2), encoding="utf8")
+        waiting = sum(not valid(g) for g in sheet["grades"].values())
+        print(f"{path}: {waiting} of {len(sheet['grades'])} answers need grades")
+
+
+def qualify(reports):
+    results = {}
+    for report in reports:
+        name = report["set"]
+        if name in results:
+            raise ValueError("Give one report for each set")
+        results[name] = (
+            report,
+            show(
+                cases_for(report),
+                report,
+                read(sheet_path(name)),
+                improvement=name == "blind",
+            ),
+        )
+    print("\nOverall:", overall(results))
+
+
+def temperature(reports):
+    """Descriptive only. Drafts differ, so this never affects the verdict."""
+    if len({r["set"] for r in reports}) != 1:
+        raise ValueError("Compare sampling within one set")
+    name = reports[0]["set"]
+    cases = cases_for(reports[0])
+    sheet = read(sheet_path(name))
+    print(f"{name}: current validator, different drafts. Not part of the verdict.")
+    table(
+        {
+            f"{i}: {r['sampling']} temperature": score(cases, r, sheet, "after")
+            for i, r in enumerate(reports, 1)
+        }
+    )
+
+
+def write_freeze():
+    manifest = freeze(FROZEN)
+    manifest["datasets"] = {name: fingerprint(load(name)) for name in SETS}
+    FREEZE.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
+    print("Frozen at", manifest["candidate"])
+
+
+def verify_freeze():
+    """Uses no model, so a reviewer can run it at any time."""
+    manifest = read(FREEZE)
+    check_freeze(manifest)
+    for name, digest in manifest["datasets"].items():
+        if fingerprint(load(name)) != digest:
+            raise RuntimeError(f"The {name} set differs from the freeze")
+    print("Matches the freeze at", manifest["candidate"])
+    return manifest
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("run")
+    start.add_argument("name", choices=SETS)
     start.add_argument("--tag", required=True)
     start.add_argument("--sampling", choices=["fixed", "default"], default="fixed")
-    start.add_argument("--k", type=int, default=4)
-    start.add_argument("--model", default="qwen3.6:latest")
-    for name in ("grade", "score"):
-        command = commands.add_parser(name)
-        command.add_argument("--grades", type=Path, required=True)
-        command.add_argument("reports", type=Path, nargs="+")
+    start.add_argument("--reviewed-by")
+    start.add_argument("--resume", action="store_true")
+    commands.add_parser("freeze")
+    commands.add_parser("check")
+    actions = {"grade": grade, "qualify": qualify, "temperature": temperature}
+    for name in actions:
+        commands.add_parser(name).add_argument("reports", type=Path, nargs="+")
     args = vars(parser.parse_args())
-    if args.pop("command") == "run":
-        print(run(args.pop("tag"), **args))
-        return
-    cases = json.loads(DATASET.read_text(encoding="utf8"))["cases"]
-    reports = [json.loads(p.read_text(encoding="utf8")) for p in args["reports"]]
-    path = args["grades"]
-    if sys.argv[1] == "grade":
-        old = json.loads(path.read_text(encoding="utf8")) if path.exists() else None
-        sheet = grading_sheet(cases, reports, old)
-        path.write_text(json.dumps(sheet, indent=2), encoding="utf8")
-        print(len(sheet["grades"]), "answers listed in", path)
-        return
-    sheet = json.loads(path.read_text(encoding="utf8"))
-    for report in reports:
-        show(cases, report, sheet)
+    command = args.pop("command")
+    if command == "run":
+        print(run(args.pop("name"), args.pop("tag"), **args))
+    elif command == "freeze":
+        write_freeze()
+    elif command == "check":
+        verify_freeze()
+    else:
+        actions[command]([read(p) for p in args["reports"]])
 
 
 if __name__ == "__main__":

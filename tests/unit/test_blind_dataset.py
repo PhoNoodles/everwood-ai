@@ -66,3 +66,14 @@ def test_the_set_covers_realistic_formats() -> None:
     assert sum(len(d.get("pages", [])) > 1 for d in DATA["documents"]) >= 5
     kinds = {c["kind"] for c in DATA["cases"]}
     assert {"table", "policy", "price", "faq", "partial", "unknown"} <= kinds
+
+
+def test_a_reference_states_required_facts_and_a_note_the_optional_ones() -> None:
+    assert sum("note" in c for c in DATA["cases"]) >= 10
+    for case in DATA["cases"]:
+        if "note" in case:
+            assert case["answer"]
+            assert case["note"]
+        # Graders must not have to guess which part of a reference is needed.
+        for hedge in ("optional", "acceptable"):
+            assert hedge not in (case["answer"] or "").casefold()

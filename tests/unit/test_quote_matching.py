@@ -6,7 +6,9 @@ from uuid import uuid4
 import pytest
 
 from app.grounding import Answer, verify
+from app.ingestion import Pipeline, extract
 from app.repositories.retrieval import Hit
+from checks.pdf import render
 
 
 def passage(text: str) -> Hit:
@@ -231,3 +233,29 @@ def test_wrapped_prose_and_single_rows_can_be_quoted(body: str, quote: str) -> N
 def test_a_later_wrapped_match_is_found_after_a_table_match() -> None:
     body = "Entry $4\nGuests $5\n\nWe charge entry $4\nguests pay less, always."
     assert check(body, "entry $4 guests").sources[0].quote == "entry $4\nguests"
+
+
+def test_rows_of_a_rendered_price_table_stay_separate() -> None:
+    table = {
+        "table": [
+            ["Plan", "Morning", "All day"],
+            ["Silver plan", "$25", "$45"],
+            ["Gold plan", "$40", "$70"],
+        ]
+    }
+    notes = (
+        "Every plan includes a locker and a towel. A plan can be moved to another"
+        " day once, provided that you tell us at least 14 days before the first"
+        " visit. After that, half of the price is kept."
+    )
+    [(_, body)] = extract(
+        render("Sample plans", [[table, notes]]),
+        "application/pdf",
+        Pipeline(size=3000, overlap=0),
+    )
+    assert "Silver plan $25 $45\nGold plan $40 $70" in body
+    assert check(body, "Gold plan $40 $70").status == "answered"
+    for joined in ("$25 $45 Gold plan", "Silver plan $25 $45 Gold plan $40 $70"):
+        assert check(body, joined) == Answer()
+    for sentence in notes.split(". "):
+        assert check(body, sentence).status == "answered"

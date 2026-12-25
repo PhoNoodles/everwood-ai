@@ -59,14 +59,13 @@ WRAPPED = "Refunds for unused tickets are issued to the original card within"
 WRAPPED += " 5 business days of the request."
 
 
-@pytest.fixture
-def study(tmp_path, monkeypatch):
-    monkeypatch.setattr(quality, "RESULTS", tmp_path / "results")
-    path = tmp_path / "tiny.json"
-    path.write_text(json.dumps(SOURCE))
-    temperatures = []
+class Ollama:
+    """A scripted server. Each entry in `failures` breaks one generation."""
 
-    def handler(request):
+    def __init__(self):
+        self.temperatures, self.questions, self.failures = [], [], []
+
+    def __call__(self, request):
         if request.url.path == "/api/tags":
             names = ("qwen3.6:latest", "all-minilm:latest")
             return httpx.Response(
@@ -75,29 +74,17 @@ def study(tmp_path, monkeypatch):
         if request.url.path == "/api/embed":
             return fake(request)
         body = json.loads(request.content)
-        temperatures.append(body["options"].get("temperature"))
         payload = json.loads(body["messages"][-1]["content"])
         question = payload["question"]
+        self.questions.append(question)
+        self.temperatures.append(body["options"].get("temperature"))
+        if self.failures and (status := self.failures.pop(0)):
+            return httpx.Response(status, json={"error": "scripted"})
+        content = ""
         if "schedule" in question:
             content = "not json"
-        elif "maps" in question:
-            content = json.dumps(
-                {"status": "insufficient", "answer": "", "evidence": []}
-            )
-        else:
-            key, quote, text = (
-                ("Refunds", WRAPPED, "Within 5 business days.")
-                if "refunds" in question
-                else ("Lockers", "Lockers are free.", "Yes, they are free.")
-            )
-            number = next(s["source"] for s in payload["sources"] if key in s["text"])
-            content = json.dumps(
-                {
-                    "status": "answered",
-                    "answer": text,
-                    "evidence": [{"source": number, "quote": quote}],
-                }
-            )
+        elif "empty" not in question:
+            content = json.dumps(self.draft(question, payload["sources"]))
         return httpx.Response(
             200,
             json={
@@ -107,20 +94,41 @@ def study(tmp_path, monkeypatch):
             },
         )
 
-    def start(tag, **options):
-        out = quality.run(
-            tag, dataset=path, transport=httpx.MockTransport(handler), **options
-        )
+    def draft(self, question, sources):
+        if "refunds" in question:
+            key, quote, text = "Refunds", WRAPPED, "Within 5 business days."
+        elif "lockers" in question:
+            key, quote, text = "Lockers", "Lockers are free.", "Yes, they are free."
+        else:
+            return {"status": "insufficient", "answer": "", "evidence": []}
+        number = next(s["source"] for s in sources if key in s["text"])
+        return {
+            "status": "answered",
+            "answer": text,
+            "evidence": [{"source": number, "quote": quote}],
+        }
+
+
+@pytest.fixture
+def study(tmp_path, monkeypatch):
+    monkeypatch.setattr(quality, "RESULTS", tmp_path)
+    ollama = Ollama()
+
+    def start(tag, source=SOURCE, **options):
+        transport = httpx.MockTransport(ollama)
+        out = quality.run("sample", tag, source=source, transport=transport, **options)
         return json.loads(out.read_text())
 
-    return start, temperatures
+    return start, ollama, tmp_path
 
 
 def test_one_draft_is_judged_by_both_validators(study):
-    start, temperatures = study
+    start, ollama, _ = study
     report = start("first")
     refund, locker, maps, broken = report["rows"]
-    assert refund["retrieved"]
+    assert report["complete"]
+    assert not any(row["infrastructure"] for row in report["rows"])
+    assert refund["evidence"] == "single"
     assert refund["before"]["status"] == "insufficient"
     assert refund["after"]["status"] == "answered"
     citation = refund["after"]["citations"][0]
@@ -132,33 +140,113 @@ def test_one_draft_is_judged_by_both_validators(study):
         "insufficient",
         "model_insufficient",
     )
-    assert broken["before"]["status"] == broken["after"]["status"] == "error"
-    assert (broken["http_status"], broken["reason"]) == (503, "malformed_draft")
-    assert temperatures == [0, 0, 0, 0]
+    assert broken["before"]["status"] == broken["after"]["status"] == "malformed"
+    assert broken["reason"] == "malformed_draft"
+    assert set(ollama.temperatures) == {0}
+
+    # The models load on neutral text before the first measured question.
+    asked = [case["question"] for case in SOURCE["cases"]]
+    assert len(ollama.questions) == 5
+    assert ollama.questions[0] not in asked
+    assert ollama.questions[1:] == asked
 
     cases = SOURCE["cases"]
     sheet = quality.grading_sheet(cases, [report])
     for entry in sheet["grades"].values():
-        entry.update(correct=True, unsupported=False)
-    before, after = (
-        quality.score(cases, report, sheet, arm) for arm in ("before", "after")
-    )
-    assert before["correct_answers"][:2] == [1, 2]
-    assert after["correct_answers"][:2] == [2, 2]
-    assert after["citation_accuracy"][:2] == [2, 2]
-    assert after["errors"][:2] == [1, 4]
+        entry.update(completeness="complete", unsupported=False, fully_cited=True)
+        for citation in entry["citations"]:
+            citation["supports"] = True
+    result = quality.decide(cases, report, sheet)
+    assert quality.changes(cases, report, sheet) == {"corrected": [0]}
+    assert result["verdict"] == "pass"
+
+
+def test_a_cold_model_is_retried_before_measuring(study):
+    start, ollama, _ = study
+    ollama.failures = [503, 503]
+    report = start("cold")
+    assert report["complete"]
+    assert report["retries"] == {}
+    assert len(ollama.questions) == 3 + 4
+
+
+def test_an_outage_is_not_a_quality_failure_and_can_be_resumed(study):
+    start, ollama, _ = study
+    ollama.failures = [None, None, 500]
+    report = start("outage")
+    assert [r["infrastructure"] for r in report["rows"]] == [
+        None,
+        "chat_503",
+        None,
+        None,
+    ]
+    assert not report["complete"]
+    ollama.questions.clear()
+    again = start("outage", resume=True)
+    # Only the failed question is asked again, and the report says so.
+    assert ollama.questions[1:] == [SOURCE["cases"][1]["question"]]
+    assert again["complete"]
+    assert again["retries"] == {"1": 1}
+    assert again["rows"][0] == report["rows"][0]
+
+
+def test_repeated_outages_stop_early_and_keep_finished_answers(study):
+    start, ollama, folder = study
+    ollama.failures = [None, None, 500, 500, 500]
+    with pytest.raises(RuntimeError, match="resume"):
+        start("down")
+    saved = json.loads((folder / "quality-sample-down.json").read_text())
+    assert saved["rows"][0]["after"]["status"] == "answered"
+    assert len(saved["rows"]) == 4
+    assert not saved["complete"]
+
+
+def test_an_interruption_keeps_finished_answers(study, monkeypatch):
+    start, _, folder = study
+    original = quality.ask
+
+    def interrupted(api, case, *args):
+        if case is SOURCE["cases"][2]:
+            raise KeyboardInterrupt
+        return original(api, case, *args)
+
+    monkeypatch.setattr(quality, "ask", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        start("stopped")
+    saved = json.loads((folder / "quality-sample-stopped.json").read_text())
+    assert [row["case"] for row in saved["rows"]] == [0, 1]
+    monkeypatch.setattr(quality, "ask", original)
+    assert start("stopped", resume=True)["complete"]
+
+
+def test_a_reply_without_content_is_a_model_failure(study):
+    start, _, _ = study
+    source = SOURCE | {
+        "cases": [SOURCE["cases"][2] | {"question": "Is this empty?"}],
+    }
+    (row,) = start("empty", source=source)["rows"]
+    assert row["infrastructure"] is None
+    assert row["after"]["status"] == row["before"]["status"] == "malformed"
+
+
+def test_a_run_cannot_be_resumed_with_other_inputs(study):
+    start, _, _ = study
+    start("fixed")
+    with pytest.raises(FileExistsError):
+        start("fixed")
+    changed = SOURCE | {"cases": SOURCE["cases"][:3]}
+    with pytest.raises(RuntimeError, match="different inputs"):
+        start("fixed", source=changed, resume=True)
 
 
 def test_the_original_sampling_can_be_reproduced(study):
-    start, temperatures = study
+    start, ollama, _ = study
     assert start("second", sampling="default")["sampling"] == "default"
-    assert set(temperatures) == {None}
-    with pytest.raises(FileExistsError):
-        start("second")
+    assert set(ollama.temperatures) == {None}
 
 
 def test_missing_models_stop_before_any_work(study):
-    start, temperatures = study
+    start, ollama, _ = study
     with pytest.raises(RuntimeError, match="ollama pull: absent"):
         start("third", model="absent")
-    assert not temperatures
+    assert not ollama.questions
