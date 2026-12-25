@@ -225,7 +225,8 @@ in .env.mvp-test. Existing QA installations can run the final command directly.
 Follow the [load and restore rehearsal](experiments/004-operations.md)
 in synthetic QA. Verify migrations and direct login identities before
 restarting. For API requests correlate X-Request-ID with the JSON request
-event. Aggregate elapsed_ms and status by route name. Never use request IDs
+event. Aggregate elapsed_ms and status by route name. The refusal field
+holds a [fixed reason code](architecture/0018-grounding-diagnostics.md) or null. Never use request IDs
 as metric labels. Limit access to logs, set rotation and suppress raw paths
 at the proxy and ASGI server. Review the [Bookings contract](bookings.md)
 before exposing any route to a calling backend.

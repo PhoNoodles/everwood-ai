@@ -43,6 +43,7 @@ required.
 - Exact cosine, full-text search, hybrid RRF and optional lexical reranking with [controlled comparisons](docs/experiments/003-retrieval.md)
 - [Stateless business Q&A](docs/architecture/0013-stateless.md) with citations, partial answers, clarification and abstention
 - [One standalone question at a time](docs/architecture/0017-single-intent.md) with [separate clarification and answer scores](docs/experiments/010-intent.md)
+- [Format-tolerant citations and logged refusal codes](docs/architecture/0018-grounding-diagnostics.md), awaiting [live quality qualification](docs/experiments/011-false-refusals.md)
 - [Repeated question and early clarification measurements](docs/experiments/006-repeated.md)
 - [Opt-in exact caches](docs/architecture/0014-exact-cache.md) and [local cache comparison](docs/experiments/007-cache.md). Apply the knowledge revision migration before upgrading, even with caching off.
 - Independent providers with model cutover and rollback

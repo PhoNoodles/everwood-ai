@@ -66,3 +66,10 @@ clarifications are counted separately. Include all original answer targets
 in the denominator. Report errors separately even for unanswerable cases.
 For each valid single-question group divide false_clarifications by total.
 Use a fresh tag per run and keep raw synthetic results local.
+
+## Blind grounding study
+
+[blind.json](blind.json) contains multi-page PDFs, tables, policies, prices and
+FAQs. Do not read results into prompts, rules or thresholds. Run it only as
+described in [study 011](../docs/experiments/011-false-refusals.md). After its
+results are reviewed, treat it as a regression set and write a new one.
