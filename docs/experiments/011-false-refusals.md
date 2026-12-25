@@ -1,6 +1,6 @@
 # 011 · How many refusals were our own fault?
 
-**Status: awaiting independent review, then live quality qualification.** The
+**Status: awaiting fresh independent review, then live quality qualification.** The
 development machine for this change has no Ollama service, GPU or hosted keys.
 No model has seen the blind questions. Everything marked *pending* needs the
 run described here. See [ADR 0018](../architecture/0018-grounding-diagnostics.md).
@@ -101,6 +101,11 @@ is saved after every answer. Three service failures in a row stop the run. Fix
 the service, then repeat the command with `--resume`. Reports record the
 candidate, reviewer, model digests, settings, retries and a dataset hash. They
 stay in the ignored evals/results directory.
+
+Each case retains its attempt outcomes. If a checkpoint still says `pending`,
+execution is uncertain. Preserve the report and stop for review. Do not replay
+the case or start another blind run. Edit only grading fields. Changing answer
+text or citation layout invalidates the grade.
 
 Temperature is a separate, optional comparison:
 

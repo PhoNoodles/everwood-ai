@@ -259,3 +259,38 @@ def test_rows_of_a_rendered_price_table_stay_separate() -> None:
         assert check(body, joined) == Answer()
     for sentence in notes.split(". "):
         assert check(body, sentence).status == "answered"
+
+
+@pytest.mark.parametrize("pdf", [False, True])
+def test_month_rows_keep_their_prices(pdf: bool) -> None:
+    body = "April $25\nMay $40"
+    if pdf:
+        table = {"table": [["Month", "Price"], ["April", "$25"], ["May", "$40"]]}
+        [(_, body)] = extract(
+            render("Prices", [[table]]),
+            "application/pdf",
+            Pipeline(size=3000, overlap=0),
+        )
+    assert "April $25\nMay $40" in body
+    assert check(body, "$25 May", "May costs $25.") == Answer()
+    assert check(body, "May $40").sources[0].quote == "May $40"
+
+
+@pytest.mark.parametrize(
+    ("body", "quote"),
+    [
+        ("April 25\nMay 40", "25 May"),
+        ("AM 3\nPM 7", "3 PM"),
+        ("April $25\nMay special", "$25 May"),
+        ("AM $3\nPM rate", "$3 PM"),
+    ],
+)
+def test_row_labels_are_not_date_or_clock_suffixes(body: str, quote: str) -> None:
+    assert check(body, quote) == Answer()
+
+
+@pytest.mark.parametrize(
+    "body", ["Open 3\nPM to 5 PM", "On 25\nMay 2026.", "Children under 5\nmay enter."]
+)
+def test_wrapped_suffix_context(body: str) -> None:
+    assert check(body, body.replace("\n", " ")).sources[0].quote == body

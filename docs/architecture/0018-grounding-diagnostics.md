@@ -1,7 +1,7 @@
 # 0018 · Tolerate formatting, not meaning, and explain refusals
 
 Approved by the owner on December 25, 2026. **Implemented and tested offline.
-Awaiting independent review and live quality qualification** with
+Awaiting fresh independent review and live quality qualification** with
 [study 011](../experiments/011-false-refusals.md). Revised the same day after a
 self-review of the first version.
 Extends the grounded chat checks in [ADR 0010](0010-mvp.md).
@@ -37,9 +37,11 @@ cross a break only where the text looks like one sentence:
 | The next line starts in lower case, and neither side looks like a table cell | Allowed |
 | A value, then lower case prose ("14 days⏎before the booking") | Allowed |
 | A capital after a line that reached the right margin ("Heron⏎Quay") | Allowed |
-| A value, then a capital, a digit or an amount | Refused, except for months and AM/PM |
+| A value, then a capital, a digit or an amount | Refused, except for plausible day/month and clock/meridiem splits |
 | A capital after a short line, such as a heading or a table row | Refused |
 
+A month name alone could be a row label. "25⏎May" can be a date, but
+"$25⏎May" cannot. A second row value also weighs against joining the lines.
 When unsure, the rule refuses, as the original did.
 
 A quote cannot start or stop inside a number, so "$4" no longer matches "$4.50".
@@ -59,9 +61,10 @@ every quantity in the answer to appear in a cited quote.
 
 Some notations also state a second form. "9am", "9:00", "14-day" and "15 percent"
 support the bare number, as they did before. "1-5pm" supports 1 PM, and "10-4pm"
-supports 10 AM, because the range could not otherwise run forwards. A spaced
-hyphen is punctuation, so "$50 - day pass" is $50. A bare number never supports
-a unit, AM or PM.
+supports 10 AM, because the range could not otherwise run forwards. Both
+endpoints must have hours 1–12 and minutes 00–59 if present.
+A spaced hyphen is punctuation, so "$50 - day pass" is $50. A bare number
+never supports a unit, AM or PM.
 
 Euro separators, plain numbers and dates keep their exact spelling because
 their format is ambiguous. A number that appears only in the question is still
@@ -115,11 +118,25 @@ The public API schema, database schema, prompt and retrieval are unchanged.
 ## How it is qualified
 
 Both validators judge the same draft, so the model's randomness cannot explain
-a difference. The verdict is pass, fail or inconclusive, and a run that changes
-nothing is inconclusive. People grade citations, because an automatic overlap
+a difference. The verdict is pass, fail or inconclusive, and only the blind set
+requires a corrected refusal. Any new answer to a mandatory decline is harmful,
+even when the dataset includes a reference. People grade citations because
+an automatic overlap
 score marked correct table headers wrong and single words right. The
 [rubric and criteria](../../evals/qualification.md) are frozen with the
 candidate commit and the datasets before a model sees the blind questions.
 
 Revisit if the study shows any harmful or lost answer, or if
 one code dominates refusals for questions whose evidence was retrieved.
+
+## Review corrections
+
+Grades follow exact answer text and ordered source citations. Folding whitespace
+would let different table layouts share a grade. A changed layout needs another
+human judgment. The overall verdict checks the frozen commit and both model
+digests across sets. Missing proof leaves the study inconclusive unless harm
+already establishes failure.
+
+A checkpoint before chat trades an extra local write for protection against
+repeating a possibly completed generation. A crash just before sending can
+also leave an unresolved attempt. Automatic recovery stops in either case.

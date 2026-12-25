@@ -294,11 +294,12 @@ _UNIT = r"(?:business[ -]days?|days?|hours?|minutes?|weeks?|months?|years?|[ap]\
 _CELL = re.compile(
     rf"(?:\S*\d\S*(?: {_UNIT})?|\b(?:yes|no|free|included|none|n/a))$", re.I
 )
-_CONTINUES = re.compile(
+_MONTH = re.compile(
     r"(?:january|february|march|april|may|june|july|august|september|october"
-    r"|november|december|[ap]\.?m)\b",
+    r"|november|december)\b",
     re.I,
 )
+_CLOCK = r"(0?[1-9]|1[0-2])(:[0-5][0-9])?"
 # Shorter lines than this are not evidence that a paragraph reached its margin.
 _MARGIN = 40
 
@@ -315,8 +316,23 @@ def _wraps(before: str, after: str, longest: int) -> bool:
     first = after.lstrip("([\"'\u2018\u201c")
     capital = first[:1].isupper()
     if _CELL.search(before):
+        # A month or meridiem label alone does not prove a continuation.
+        # Require a plausible preceding value and rule out another row.
+        value = before.split()[-1]
+        if month := _MONTH.match(first):
+            if not capital and not _CELL.search(after):
+                return True  # e.g. "children under 5\nmay enter"
+            if not re.fullmatch(r"0?[1-9]|[12][0-9]|3[01]", value):
+                return False
+            rest = first[month.end() :]
+            return not _CELL.search(after) or bool(re.fullmatch(r" [0-9]{4}\.?", rest))
+        if suffix := re.match(r"[ap]\.?m\b\.?", first, re.I):
+            rest = first[suffix.end() :]
+            return bool(re.fullmatch(_CLOCK, value)) and (
+                not _CELL.search(after) or rest.startswith((" to ", " - ", " \u2013 "))
+            )
         if capital or first[:1].isdigit() or first[:1] in "$\u20ac\u00a3":
-            return bool(_CONTINUES.match(first))
+            return False
         return not _CELL.search(after)
     if not capital:
         return True
@@ -363,8 +379,7 @@ _QUANTITY = re.compile(
 _GROUPED = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d\d)?")
 _ON_THE_HOUR = re.compile(r"(\d{1,2}):00")
 _CLOCK_RANGE = re.compile(
-    r"(?<![\d.,:$\u20ac\u00a3-])(\d{1,2})(:\d\d)?(?: ?[-\u2013] ?| to )"
-    r"(\d{1,2})(:\d\d)? ?([ap])\.?m\b"
+    rf"(?<![\w.,:$\u20ac\u00a3-]){_CLOCK}(?: ?[-\u2013] ?| to ){_CLOCK} ?([ap])\.?m\b"
 )
 
 
@@ -413,7 +428,7 @@ def supported_by(quote: str) -> set[Quantity]:
         # "1-5pm" shares its suffix. "10-4pm" cannot, so it starts in the morning.
         first = int(start) % 12, minutes or ":00"
         last = int(end) % 12, end_minutes or ":00"
-        if max(int(start), int(end)) > 12 or first == last:
+        if first == last:
             continue
         opposite = "a" if half == "p" else "p"
         number = start if minutes in ("", ":00") else start + minutes

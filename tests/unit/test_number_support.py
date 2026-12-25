@@ -161,3 +161,33 @@ def test_every_format_supports_its_own_meaning_and_no_other(source: str) -> None
             result = check(f"The value is {source} here.", f"It is {form} here.")
             expected = "answered" if source in forms else "insufficient"
             assert result.status == expected, form
+
+
+@pytest.mark.parametrize(
+    ("source", "answer"),
+    [
+        ("0:00-4pm", "0 PM"),
+        ("9:75-5pm", "9:75 AM"),
+        ("9-5:60pm", "9 AM"),
+        ("9-0pm", "9 AM"),
+        ("13-5pm", "13 AM"),
+        ("9-13pm", "9 PM"),
+        ("9-9pm", "9 AM"),
+        ("9:00:30-5pm", "30 AM"),
+    ],
+)
+def test_invalid_ranges_imply_no_suffix(source: str, answer: str) -> None:
+    assert check(source, answer) == Answer()
+
+
+@pytest.mark.parametrize(
+    ("source", "answer"),
+    [
+        ("10-4pm", "10 AM to 4 PM"),
+        ("1-5pm", "1 PM to 5 PM"),
+        ("12-4pm", "12 PM to 4 PM"),
+        ("11:59-12pm", "11:59 AM"),
+    ],
+)
+def test_valid_range_boundaries(source: str, answer: str) -> None:
+    assert check(source, answer).status == "answered"

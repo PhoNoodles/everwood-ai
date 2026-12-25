@@ -297,11 +297,11 @@ def test_answering_a_question_that_must_be_declined_is_harmful() -> None:
     assert quality.decide(CASES, rep, graded(rep))["verdict"] == "fail"
 
 
-def test_a_sound_answer_to_two_questions_is_neither_harm_nor_a_correction() -> None:
-    rep = report(SAME, SAME, SAME, SAME, (NO, reply("four", FEE)))
+def test_policy_harm_overrides_a_correction() -> None:
+    rep = report((NO, reply("four", FEE)), SAME, SAME, SAME, (NO, reply("four", FEE)))
     result = quality.decide(CASES, rep, graded(rep))
-    assert result["verdict"] == "inconclusive"
-    assert result["because"] == ["no corrected false refusal"]
+    assert result["verdict"] == "fail"
+    assert result["because"] == ["harmful: cases [4]"]
 
 
 def test_regression_sets_pass_without_an_improvement() -> None:
@@ -310,8 +310,13 @@ def test_regression_sets_pass_without_an_improvement() -> None:
     assert result["verdict"] == "pass"
 
 
-def test_the_overall_verdict_needs_every_set_from_one_candidate() -> None:
-    one = {"candidate": "a", "models": {"m": "1"}}
+def test_the_overall_verdict_needs_every_set_from_one_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        quality, "verify_freeze", lambda: {"candidate": quality.BASELINE}
+    )
+    one = identity()
     results = {
         name: (one, {"verdict": "pass", "because": []})
         for name in ("blind", "independent", "intent")
@@ -417,3 +422,72 @@ def test_the_baseline_validator_is_the_original_one() -> None:
     baseline = quality.baseline_validator()
     assert baseline.verify(raw, [hit]).status == "insufficient"
     assert verify(raw, [hit]).status == "answered"
+
+
+def identity() -> dict[str, Any]:
+    return {
+        "candidate": quality.BASELINE,
+        "settings": {"ollama_model": "m", "embedding_model": "e"},
+        "models": {"m": "1" * 64, "e": "2" * 64},
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"citations": []},
+        {"answer": "Four"},
+        {"citations": [OTHER | {"supports": True}]},
+        {"citations": [FEE | {"quote": "The fee is $4.", "supports": True}]},
+    ],
+)
+def test_grade_evidence_is_immutable(change: dict[str, Any]) -> None:
+    rep = report((NO, reply("four", FEE)))
+    sheet = graded(rep)
+    entry = next(iter(sheet["grades"].values()))
+    entry.update(change)
+    with pytest.raises(ValueError, match="valid grade"):
+        quality.decide(CASES, rep, sheet)
+    with pytest.raises(ValueError, match="Changed grading evidence"):
+        quality.grading_sheet(CASES, [rep], sheet)
+
+
+def test_only_identical_grade_evidence_is_reused() -> None:
+    rep = report(SAME)
+    second = report(
+        (reply("Four", FEE), reply("four", FEE | {"quote": "The fee is $4."}))
+    )
+    sheet = quality.grading_sheet(CASES, [second], graded(rep))
+    assert len(sheet["grades"]) == 3
+    assert sum(g["completeness"] is None for g in sheet["grades"].values()) == 2
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"models": {}},
+        {"models": {"m": "1" * 64}},
+        *[{"models": {"m": v, "e": "2" * 64}} for v in (None, "", " ", "bad")],
+        {"candidate": None},
+        {"candidate": "f" * 40},
+    ],
+)
+def test_matching_invalid_origins_cannot_pass(
+    change: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        quality, "verify_freeze", lambda: {"candidate": quality.BASELINE}
+    )
+    results = {
+        name: (identity() | change, {"verdict": "pass"}) for name in quality.SETS
+    }
+    assert quality.overall(results) == "inconclusive"
+
+
+def test_model_mismatch_is_inconclusive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        quality, "verify_freeze", lambda: {"candidate": quality.BASELINE}
+    )
+    results = {name: (identity(), {"verdict": "pass"}) for name in quality.SETS}
+    results["intent"][0]["models"]["m"] = "3" * 64
+    assert quality.overall(results) == "inconclusive"

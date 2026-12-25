@@ -69,7 +69,7 @@ class Ollama:
         if request.url.path == "/api/tags":
             names = ("qwen3.6:latest", "all-minilm:latest")
             return httpx.Response(
-                200, json={"models": [{"name": n, "digest": "d"} for n in names]}
+                200, json={"models": [{"name": n, "digest": "d" * 64} for n in names]}
             )
         if request.url.path == "/api/embed":
             return fake(request)
@@ -249,4 +249,70 @@ def test_missing_models_stop_before_any_work(study):
     start, ollama, _ = study
     with pytest.raises(RuntimeError, match="ollama pull: absent"):
         start("third", model="absent")
+    assert not ollama.questions
+
+
+def test_multiple_failures_survive_partial_recovery(study, monkeypatch):
+    start, ollama, folder = study
+    ollama.failures = [None, 500, 500]
+    start("retry")
+    original = quality.ask
+
+    def interrupt(api, case, *args):
+        if case is SOURCE["cases"][1]:
+            raise KeyboardInterrupt
+        return original(api, case, *args)
+
+    monkeypatch.setattr(quality, "ask", interrupt)
+    ollama.failures = [None, 500]
+    with pytest.raises(KeyboardInterrupt):
+        start("retry", resume=True)
+    saved = quality.read(folder / "quality-sample-retry.json")
+    assert [r["case"] for r in saved["rows"]] == [0, 1, 2, 3]
+    assert saved["retries"] == {"0": 1}
+    monkeypatch.setattr(quality, "ask", original)
+    ollama.questions.clear()
+    final = start("retry", resume=True)
+    assert final["retries"] == {"0": 2, "1": 1}
+    assert final["attempts"]["0"] == ["chat_503", "chat_503", "measured"]
+    assert final["attempts"]["1"] == ["chat_503", "measured"]
+    assert final["complete"]
+    assert ollama.questions[1:] == [c["question"] for c in SOURCE["cases"][:2]]
+
+
+def test_uncertain_chat_is_never_replayed(study, monkeypatch):
+    start, ollama, folder = study
+    original = quality.save
+
+    def crash(path, report):
+        if report["rows"]:
+            raise KeyboardInterrupt
+        original(path, report)
+
+    monkeypatch.setattr(quality, "save", crash)
+    with pytest.raises(KeyboardInterrupt):
+        start("uncertain")
+    monkeypatch.setattr(quality, "save", original)
+    with pytest.raises(RuntimeError, match="uncertain"):
+        start("uncertain", resume=True)
+    assert ollama.questions.count(SOURCE["cases"][0]["question"]) == 1
+    saved = quality.read(folder / "quality-sample-uncertain.json")
+    assert not saved["complete"]
+    assert not quality.measured(saved)
+
+
+def test_missing_digest_stops_before_warmup(study, monkeypatch):
+    start, ollama, _ = study
+
+    def missing(self, request):
+        return httpx.Response(
+            200,
+            json={
+                "models": [{"name": n} for n in ("qwen3.6:latest", "all-minilm:latest")]
+            },
+        )
+
+    monkeypatch.setattr(Ollama, "__call__", missing)
+    with pytest.raises(RuntimeError, match="digest"):
+        start("missing")
     assert not ollama.questions

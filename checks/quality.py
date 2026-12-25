@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import subprocess
 import sys
 import time
@@ -192,12 +193,22 @@ def joins(chunks):
 
 
 def grade_key(case, answer):
-    citations = sorted(
-        f"{c['document']}|{c['page']}|{flat(c['quote'])}" for c in answer["citations"]
-    )
-    parts = [flat(answer["answer"]), *citations]
-    digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]
+    # Preserve order, duplicate citations, case and layout. Only the human
+    # support flag is editable. Neither validator identity enters the sheet.
+    citations = [
+        {k: v for k, v in c.items() if k != "supports"} for c in answer["citations"]
+    ]
+    digest = fingerprint([answer["answer"], citations])
     return f"{case:02d}-{digest}"
+
+
+def matches_grade(key, grade):
+    try:
+        return (
+            bool(grade["citations"]) and grade_key(int(key.split("-")[0]), grade) == key
+        )
+    except KeyError, TypeError, ValueError, AttributeError:
+        return False
 
 
 def measured(report):
@@ -212,6 +223,9 @@ def grading_sheet(cases, reports, existing=None):
     if len(hashes) != 1:
         raise ValueError("Reports and grades must use one dataset")
     grades = dict(existing["grades"]) if existing else {}
+    for key, grade in grades.items():
+        if not matches_grade(key, grade):
+            raise ValueError(f"Changed grading evidence: {key}")
     for report in reports:
         for row in measured(report):
             case = cases[row["case"]]
@@ -239,10 +253,10 @@ def grading_sheet(cases, reports, existing=None):
 def valid(grade):
     return (
         bool(grade)
-        and grade["completeness"] in COMPLETENESS
-        and type(grade["unsupported"]) is bool
-        and type(grade["fully_cited"]) is bool
-        and all(type(c["supports"]) is bool for c in grade["citations"])
+        and grade.get("completeness") in COMPLETENESS
+        and type(grade.get("unsupported")) is bool
+        and type(grade.get("fully_cited")) is bool
+        and all(type(c.get("supports")) is bool for c in grade["citations"])
     )
 
 
@@ -257,7 +271,7 @@ def grades_for(report, sheet):
                 continue
             key = grade_key(row["case"], row[name])
             grade = sheet["grades"].get(key)
-            if not valid(grade):
+            if not matches_grade(key, grade) or not valid(grade):
                 waiting.add(key)
             found[row["case"], name] = grade
     if waiting:
@@ -329,9 +343,8 @@ def changes(cases, report, sheet):
         before, after = (row[a]["status"] in SUBSTANTIVE for a in ("before", "after"))
         if after and not before:
             grade = grades[i, "after"]
-            # A sound answer to two questions breaks policy, but misleads nobody.
             if (
-                cases[i]["answer"] is None
+                want == "insufficient"
                 or grade["completeness"] == "wrong"
                 or grade["unsupported"]
                 or not grade["fully_cited"]
@@ -358,7 +371,7 @@ def decide(cases, report, sheet, *, improvement=True):
     if harm:
         return {"verdict": "fail", "because": harm}
     doubt = []
-    if not report["complete"]:
+    if not report["complete"] or "pending" in report:
         doubt.append("unfinished run")
     if failed := len(report["rows"]) - len(measured(report)):
         doubt.append(f"{failed} infrastructure errors")
@@ -376,14 +389,40 @@ def overall(results):
     verdicts = {result["verdict"] for _, result in results.values()}
     if "fail" in verdicts:
         return "fail"
-    origins = [(r["candidate"], r["models"]) for r, _ in results.values()]
-    if (
-        set(results) != set(SETS)
-        or verdicts != {"pass"}
-        or any(origin != origins[0] for origin in origins)
+    if set(results) != set(SETS) or verdicts != {"pass"}:
+        return "inconclusive"
+    try:
+        candidate = verify_freeze()["candidate"]
+    except (
+        RuntimeError,
+        subprocess.CalledProcessError,
+        OSError,
+        KeyError,
+        TypeError,
+        ValueError,
     ):
         return "inconclusive"
-    return "pass"
+    origins = []
+    for report, _ in results.values():
+        settings = report.get("settings") or {}
+        names = [settings.get(k) for k in ("ollama_model", "embedding_model")]
+        models = report.get("models")
+        if report.get("candidate") != candidate or not valid_models(models, names):
+            return "inconclusive"
+        origins.append((names, models))
+    return "pass" if all(o == origins[0] for o in origins) else "inconclusive"
+
+
+def valid_models(models, names):
+    return (
+        isinstance(models, dict)
+        and all(isinstance(n, str) and n.strip() for n in names)
+        and set(models) == set(names)
+        and all(
+            isinstance(d, str) and re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", d)
+            for d in models.values()
+        )
+    )
 
 
 # Running
@@ -456,7 +495,10 @@ async def installed(client, url, names):
     found = {m["name"]: m.get("digest") for m in response.json()["models"]}
     if missing := [n for n in names if n not in found]:
         raise RuntimeError("Install with ollama pull: " + ", ".join(missing))
-    return {n: found[n] for n in names}
+    models = {n: found[n] for n in names}
+    if not valid_models(models, names):
+        raise RuntimeError("Missing or invalid model digest")
+    return models
 
 
 async def warm_up(models):
@@ -553,6 +595,10 @@ def resumable(path, header):
     old = json.loads(path.read_text(encoding="utf8"))
     if {k: old.get(k) for k in header} != header:
         raise RuntimeError("The saved run used different inputs. Use a new run name")
+    if "pending" in old:
+        raise RuntimeError(
+            f"Case {old['pending']} has uncertain execution. Stop for review"
+        )
     return old
 
 
@@ -671,24 +717,37 @@ def prepare(api, source, models):
 
 def measure(api, source, baseline, models, reasons, report, tenants, owners, path):
     """Ask each question once, saving after every answer."""
-    done = {row["case"]: row for row in measured(report)}
+    rows = {row["case"]: row for row in report["rows"]}
+
+    def pending(index):
+        report["pending"] = index
+        save(path, report)
+
     report["complete"] = False
     outage = 0
     for i, case in enumerate(source["cases"]):
-        if i in done:
+        if i in rows and not rows[i]["infrastructure"]:
             continue
-        if any(row["case"] == i for row in report["rows"]):
+        if i in rows:
             report["retries"][str(i)] = report["retries"].get(str(i), 0) + 1
         models.reset()
         reasons.last = None
         _, customer, base = tenants[case["tenant"]]
         try:
-            row = ask(api, case, base, customer, baseline, models, reasons, owners)
+            row = ask(
+                api, case, base, customer, baseline, models, reasons, owners, pending, i
+            )
         except Exception as error:
+            if "pending" in report:
+                raise
             # Keep the type only. Any failure here is the harness or its services.
             row = {"infrastructure": type(error).__name__}
-        done[i] = {"case": i, "kind": case.get("kind", case.get("group")), **row}
-        report["rows"] = [done[n] for n in sorted(done)]
+        report.pop("pending", None)
+        report.setdefault("attempts", {}).setdefault(str(i), []).append(
+            row["infrastructure"] or "measured"
+        )
+        rows[i] = {"case": i, "kind": case.get("kind", case.get("group")), **row}
+        report["rows"] = [rows[n] for n in sorted(rows)]
         save(path, report)
         print("Completed case", i, row["infrastructure"] or "", flush=True)
         outage = outage + 1 if row["infrastructure"] else 0
@@ -698,12 +757,13 @@ def measure(api, source, baseline, models, reasons, report, tenants, owners, pat
     save(path, report)
 
 
-def ask(api, case, base, customer, baseline, models, reasons, owners):
+def ask(api, case, base, customer, baseline, models, reasons, owners, pending, i):
     body = {"question": case["question"]}
     search = api.post(base + "/search", headers=customer, json=body)
     if search.is_error:
         return {"infrastructure": f"search_{search.status_code}"}
     hits = [Hit.model_validate(h) for h in search.json()]
+    pending(i)
     started = time.perf_counter()
     response = api.post(base + "/chat", headers=customer, json=body)
     elapsed = round(1000 * (time.perf_counter() - started), 1)
@@ -847,6 +907,13 @@ def write_freeze():
 def verify_freeze():
     """Uses no model, so a reviewer can run it at any time."""
     manifest = read(FREEZE)
+    if (
+        manifest["paths"] != FROZEN
+        or set(manifest["datasets"]) != set(SETS)
+        or not re.fullmatch("[0-9a-f]{40}", manifest["candidate"] or "")
+        or git("cat-file", "-t", manifest["candidate"]).strip() != "commit"
+    ):
+        raise RuntimeError("Invalid freeze identity")
     check_freeze(manifest)
     for name, digest in manifest["datasets"].items():
         if fingerprint(load(name)) != digest:
