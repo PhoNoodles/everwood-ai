@@ -16,4 +16,4 @@ and limitations. See the [implementation tracker](../progress.md).
 | [008](008-mixed.md) | Do simultaneous identical questions need separate inference during ingestion? |
 | [009](009-independent.md) | Can a correct Top-2 result still produce a misleading business answer? |
 | [010](010-intent.md) | Which requests should be clarified, and what answers do we give up? |
-| [011](011-false-refusals.md) | How many refusals came from our own validator? Awaiting the live run. |
+| [011](011-false-refusals.md) | How many refusals came from our own validator? Awaiting independent review and the live run. |

@@ -1,7 +1,9 @@
 # 0018 · Tolerate formatting, not meaning, and explain refusals
 
 Approved by the owner on December 25, 2026. **Implemented and tested offline.
-Awaiting live quality qualification** with [study 011](../experiments/011-false-refusals.md).
+Awaiting independent review and live quality qualification** with
+[study 011](../experiments/011-false-refusals.md). Revised the same day after a
+self-review of the first version.
 Extends the grounded chat checks in [ADR 0010](0010-mvp.md).
 
 ## The failure
@@ -23,9 +25,25 @@ meaning, so that only the first kind falls.
 passage and returns the *stored* text as the citation. It ignores the width of
 spaces, at most one line break between two words, and straight versus curly
 quotation marks. Words, case, digits, currency, punctuation and order must
-match. A blank line can only be crossed by an exact copy. A quote cannot start
-or stop inside a number, so "$4" no longer matches "$4.50". The citation stays
-within the 1000 characters that callers accept.
+match. A blank line can only be crossed by an exact copy.
+
+A PDF gives wrapped sentences and table rows the same line break. Joining rows
+would let "$25 Gold plan" support a wrong price. A respaced quote may therefore
+cross a break only where the text looks like one sentence:
+
+| Around the break | Respaced quote |
+|---|---|
+| The line ends with punctuation | Allowed |
+| The next line starts in lower case, and neither side looks like a table cell | Allowed |
+| A value, then lower case prose ("14 days⏎before the booking") | Allowed |
+| A capital after a line that reached the right margin ("Heron⏎Quay") | Allowed |
+| A value, then a capital, a digit or an amount | Refused, except for months and AM/PM |
+| A capital after a short line, such as a heading or a table row | Refused |
+
+When unsure, the rule refuses, as the original did.
+
+A quote cannot start or stop inside a number, so "$4" no longer matches "$4.50".
+The citation stays within the 1000 characters that callers accept.
 
 **Quantities.** `quantities` reads currency, number and unit, and requires
 every quantity in the answer to appear in a cited quote.
@@ -38,6 +56,12 @@ every quantity in the answer to appear in a cited quote.
 | $4, $4.00 and $1,200, $1200 | $4.50, £4, €4 |
 | 15%, 15 percent | $15, 15 days |
 | | 3.1 and 3.10, WP-04 and WP-4, €1.200 and €1.20 |
+
+Some notations also state a second form. "9am", "9:00", "14-day" and "15 percent"
+support the bare number, as they did before. "1-5pm" supports 1 PM, and "10-4pm"
+supports 10 AM, because the range could not otherwise run forwards. A spaced
+hyphen is punctuation, so "$50 - day pass" is $50. A bare number never supports
+a unit, AM or PM.
 
 Euro separators, plain numbers and dates keep their exact spelling because
 their format is ambiguous. A number that appears only in the question is still
@@ -80,18 +104,22 @@ The public API schema, database schema, prompt and retrieval are unchanged.
 - Only the first failure is reported. A draft can have several.
 - no_evidence also covers sources that change *during* retrieval. Only changes
   after generation, or behind a cached answer, report evidence_changed.
-- pypdf separates paragraphs and table rows with a single line break. A quote
-  can therefore span two adjacent rows. It is still continuous source text, but
-  an answer could pair a price with the wrong row. Watch table cases.
-- The rules compare quantities and quotes, not logic. Prose that drops a "not"
-  while citing the right sentence still passes. Dates are compared as separate
-  numbers, so 5 March and 5 May are not distinguished.
-- A few checks are stricter: "9" no longer matches "9:00 AM", and swapped
-  minutes or AM/PM are caught.
-- merchant_evidence still drops passages that do not repeat the business name.
-  The new code will show how often. Decide after measuring.
-- An injected instruction that wraps across two lines is not removed as one
-  phrase. This existed before and needs its own change.
+- Table detection uses line shape only. Rows written wholly in lower case
+  without values, rows that end in punctuation and wide rows of plain words can
+  still be joined. About 1% of wrapped prose is refused.
+- A few checks are stricter than before: "4 PM" no longer supports "4 a.m.", and
+  "4:30" no longer supports "4".
+- Weaknesses that existed before this change are listed in
+  [grounding limitations](../grounding-limitations.md). They are not fixed here.
 
-Revisit if the study shows any newly accepted answer that is unsupported, or if
+## How it is qualified
+
+Both validators judge the same draft, so the model's randomness cannot explain
+a difference. The verdict is pass, fail or inconclusive, and a run that changes
+nothing is inconclusive. People grade citations, because an automatic overlap
+score marked correct table headers wrong and single words right. The
+[rubric and criteria](../../evals/qualification.md) are frozen with the
+candidate commit and the datasets before a model sees the blind questions.
+
+Revisit if the study shows any harmful or lost answer, or if
 one code dominates refusals for questions whose evidence was retrieved.
