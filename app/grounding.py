@@ -288,6 +288,56 @@ _START = r"(?<!\w)(?!(?<=\d[.,:])\d)"
 _END = r"(?!\w)(?!(?<=\d)[.,:]\d)"
 
 
+_LINE_END = re.compile(r"\r\n|\r|\n")
+_UNIT = r"(?:business[ -]days?|days?|hours?|minutes?|weeks?|months?|years?|[ap]\.?m)"
+# A line that ends like a table cell: an amount, a code or a short verdict.
+_CELL = re.compile(
+    rf"(?:\S*\d\S*(?: {_UNIT})?|\b(?:yes|no|free|included|none|n/a))$", re.I
+)
+_CONTINUES = re.compile(
+    r"(?:january|february|march|april|may|june|july|august|september|october"
+    r"|november|december|[ap]\.?m)\b",
+    re.I,
+)
+# Shorter lines than this are not evidence that a paragraph reached its margin.
+_MARGIN = 40
+
+
+def _wraps(before: str, after: str, longest: int) -> bool:
+    """Is a line break ordinary wrapping, or could it separate table rows?
+
+    Text extracted from a PDF has the same line break for both. When unsure,
+    say no: the quote is refused, as it was before breaks were tolerated.
+    """
+    before, after = " ".join(before.split()), " ".join(after.split())
+    if before[-1:] in ".,;:!?":
+        return True
+    first = after.lstrip("([\"'\u2018\u201c")
+    capital = first[:1].isupper()
+    if _CELL.search(before):
+        if capital or first[:1].isdigit() or first[:1] in "$\u20ac\u00a3":
+            return bool(_CONTINUES.match(first))
+        return not _CELL.search(after)
+    if not capital:
+        return True
+    # A capital is a name inside a full line, or the start of a row or sentence.
+    word = after.split(" ", 1)[0]
+    reach = len(before) + 1 + len(word)
+    return len(before) >= _MARGIN and reach > 0.85 * longest
+
+
+def _one_statement(body: str, start: int, end: int) -> bool:
+    breaks = [m.span() for m in _LINE_END.finditer(body)]
+    edges = [0, *(edge for span in breaks for edge in span), len(body)]
+    lines = [body[a:b] for a, b in zip(edges[::2], edges[1::2], strict=True)]
+    longest = max(len(" ".join(line.split())) for line in lines)
+    return all(
+        _wraps(lines[i], lines[i + 1], longest)
+        for i, (a, b) in enumerate(breaks)
+        if start <= a and b <= end
+    )
+
+
 def locate(quote: str, body: str) -> str | None:
     """Find a quote and return the stored text, whose layout may differ."""
     if exact := re.search(_START + re.escape(quote) + _END, body):
@@ -295,19 +345,47 @@ def locate(quote: str, body: str) -> str | None:
     words = (
         "".join(_TYPESET.get(c, re.escape(c)) for c in word) for word in quote.split()
     )
-    match = re.search(_START + _SPACING.join(words) + _END, body)
-    return match[0] if match and len(match[0]) <= MAX_QUOTE else None
+    for match in re.finditer(_START + _SPACING.join(words) + _END, body):
+        if len(match[0]) <= MAX_QUOTE and _one_statement(body, *match.span()):
+            return match[0]
+    return None
 
 
 type Quantity = tuple[str, str, str]
 
+# A spaced hyphen is punctuation ("$50 - day pass"), so it never joins a unit.
 _QUANTITY = re.compile(
     r"(?P<currency>[$\u20ac\u00a3])?(?P<number>\d+(?:[.,:]\d+)*)"
-    r"(?:(?P<percent> ?%| percent\b)|(?:(?: ?- ?| )?(?P<unit>business[ -]days?"
+    r"(?:(?P<percent>%| %| percent\b)|(?:(?P<gap>[ -]?)(?P<unit>business[ -]days?"
     r"|days?|hours?|minutes?|weeks?|months?|years?|[ap]m)\b"
     r"| ?(?P<dotted>[ap]\.m\b)))?"
 )
 _GROUPED = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d\d)?")
+_ON_THE_HOUR = re.compile(r"(\d{1,2}):00")
+_CLOCK_RANGE = re.compile(
+    r"(?<![\d.,:$\u20ac\u00a3-])(\d{1,2})(:\d\d)?(?: ?[-\u2013] ?| to )"
+    r"(\d{1,2})(:\d\d)? ?([ap])\.?m\b"
+)
+
+
+def _normal(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def _read(m: re.Match[str]) -> Quantity:
+    currency, number = m["currency"] or "", m["number"]
+    unit = (m["unit"] or m["dotted"] or "").replace(".", "").replace("-", " ")
+    if m["percent"]:
+        unit = "%"
+    elif unit in ("am", "pm"):
+        if hour := _ON_THE_HOUR.fullmatch(number):
+            number = hour[1]
+    elif unit:
+        unit = unit.removesuffix("s")
+    if currency in ("$", "\u00a3") and (money := _GROUPED.fullmatch(number)):
+        cents = money[2] or ""
+        number = money[1].replace(",", "") + ("" if cents == ".00" else cents)
+    return currency, number, unit
 
 
 def quantities(text: str) -> set[Quantity]:
@@ -316,20 +394,30 @@ def quantities(text: str) -> set[Quantity]:
     Anything ambiguous keeps its spelling: 3.1 and 3.10 can be versions, and a
     euro price may use either separator for thousands.
     """
-    found = set()
-    for m in _QUANTITY.finditer(" ".join(text.casefold().split())):
-        currency, number = m["currency"] or "", m["number"]
-        unit = (m["unit"] or m["dotted"] or "").replace(".", "").replace("-", " ")
-        if m["percent"]:
-            unit = "%"
-        elif unit in ("am", "pm"):
-            number = re.sub(r"^(\d{1,2}):00$", r"\1", number)
-        elif unit:
-            unit = unit.removesuffix("s")
-        if currency in ("$", "\u00a3") and (money := _GROUPED.fullmatch(number)):
-            cents = money[2] or ""
-            number = money[1].replace(",", "") + ("" if cents == ".00" else cents)
-        found.add((currency, number, unit))
+    return {_read(m) for m in _QUANTITY.finditer(_normal(text))}
+
+
+def supported_by(quote: str) -> set[Quantity]:
+    """Quantities that a quote states, including those its notation implies."""
+    text = _normal(quote)
+    found = quantities(quote)
+    for m in _QUANTITY.finditer(text):
+        currency, number, _ = _read(m)
+        # "9am", "14-day" and "15 percent" also support the number on its own.
+        attached = (m["unit"] and m["gap"] != " ") or m["dotted"]
+        if attached or (m["percent"] and m["percent"] != "%"):
+            found.add((currency, number, ""))
+        if not currency and (hour := _ON_THE_HOUR.fullmatch(m["number"])):
+            found |= {("", hour[1], ""), ("", hour[0], "")}
+    for start, minutes, end, end_minutes, half in _CLOCK_RANGE.findall(text):
+        # "1-5pm" shares its suffix. "10-4pm" cannot, so it starts in the morning.
+        first = int(start) % 12, minutes or ":00"
+        last = int(end) % 12, end_minutes or ":00"
+        if max(int(start), int(end)) > 12 or first == last:
+            continue
+        opposite = "a" if half == "p" else "p"
+        number = start if minutes in ("", ":00") else start + minutes
+        found.add(("", number, (half if first < last else opposite) + "m"))
     return found
 
 
@@ -392,7 +480,7 @@ def review(raw: str, hits: list[Hit]) -> Outcome:
         sources.append(Citation(**hit.model_dump(), quote=stored))
     if suspicious(draft.answer):
         return refuse(Refusal.UNSAFE_ANSWER)
-    supported = set[Quantity]().union(*(quantities(c.quote) for c in sources))
+    supported = set[Quantity]().union(*(supported_by(c.quote) for c in sources))
     if quantities(draft.answer) - supported:
         return refuse(Refusal.UNSUPPORTED_NUMBER)
     status = draft.status

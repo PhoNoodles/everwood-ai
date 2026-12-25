@@ -161,3 +161,73 @@ def test_a_number_may_end_a_quoted_sentence() -> None:
 def test_text_run_together_after_a_number_can_still_be_quoted() -> None:
     assert check("Item 1.Refunds take a week.", "Refunds take a week.").sources
     assert check("See rule b.5 for details.", "See rule b").sources
+
+
+PLANS = "Plan Price\nSilver plan $25\nGold plan $40\nPage 1 of 1"
+
+
+@pytest.mark.parametrize(
+    ("body", "quote"),
+    [
+        (PLANS, "$25 Gold plan"),
+        (PLANS, "Silver plan $25 Gold plan $40"),
+        (PLANS, "Gold plan $40 Page 1 of 1"),
+        ("silver plan $25\ngold plan $40", "$25 gold plan"),
+        ("10 visits $40\n20 visits $70", "$40 20 visits"),
+        # Values that are units, codes or words
+        ("Small dog 90 minutes\nLarge dog 3 hours", "90 minutes Large dog"),
+        ("Main hall 200 Yes\nUpper loft 90 No", "Yes Upper loft"),
+        ("Beginners Monday A-10\nImprovers Friday A-20", "A-10 Improvers Friday"),
+        ("Tea Included\nCoffee $3", "Included Coffee"),
+        # Rows without any value, and a table beside long prose
+        ("Cats Wednesday\nDogs Friday", "Wednesday Dogs"),
+        (
+            "Every appointment is confirmed by email on the day before.\n"
+            "Cats Wednesday\nDogs Friday",
+            "Wednesday Dogs",
+        ),
+        # Cells that the parser put on separate lines
+        ("Silver plan\n$25\nGold plan\n$40", "$25 Gold plan"),
+        # A heading is not part of the sentence below it
+        ("Refunds\nDeposits are kept.", "Refunds Deposits are kept."),
+    ],
+)
+def test_a_reworded_line_break_cannot_join_table_rows(body: str, quote: str) -> None:
+    assert check(body, quote) == Answer()
+
+
+@pytest.mark.parametrize(
+    ("body", "quote"),
+    [
+        (PLANS, "Gold plan $40"),
+        ("Silver plan\n$25\nGold plan\n$40", "Gold plan $40"),
+        # Prose may wrap after a value, inside a date or before a name.
+        (
+            "You may cancel at least 14 days\nbefore the booking, less a $5 fee.",
+            "You may cancel at least 14 days before the booking, less a $5 fee.",
+        ),
+        ("Refunds take 5\nbusiness days.", "Refunds take 5 business days."),
+        ("The last launch is at 3:30\nPM daily.", "The last launch is at 3:30 PM"),
+        ("Open from 1 April to 31\nOctober.", "Open from 1 April to 31 October."),
+        ("Aprons cost\n$4 each.", "Aprons cost $4 each."),
+        (
+            "Boats are launched every morning from the slipway at Heron\n"
+            "Quay, which is beside the harbour office.",
+            "from the slipway at Heron Quay",
+        ),
+        ("Aprons cost $4.\nClay is free.", "Aprons cost $4. Clay is free."),
+        (
+            "Fees are due in advance,\nExcept for members.",
+            "due in advance, Except for members.",
+        ),
+    ],
+)
+def test_wrapped_prose_and_single_rows_can_be_quoted(body: str, quote: str) -> None:
+    result = check(body, quote)
+    assert result.status == "answered"
+    assert " ".join(result.sources[0].quote.split()) == quote
+
+
+def test_a_later_wrapped_match_is_found_after_a_table_match() -> None:
+    body = "Entry $4\nGuests $5\n\nWe charge entry $4\nguests pay less, always."
+    assert check(body, "entry $4 guests").sources[0].quote == "entry $4\nguests"

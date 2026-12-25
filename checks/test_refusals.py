@@ -3,6 +3,8 @@
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from time import sleep
 
 import psycopg
 import pytest
@@ -95,22 +97,42 @@ def test_screened_questions_keep_their_reason(caplog, early):
     assert events(caplog) == ["question_needs_context"]
 
 
-def test_every_waiter_logs_a_withdrawn_source(caplog):
+@pytest.mark.parametrize("delay", [0, 0.5])
+def test_every_waiter_logs_a_withdrawn_source(monkeypatch, caplog, delay):
     admin, user = business()
     with replica("off", single_flight=True) as (api, _, pause, started, release):
         base = create(api, admin)
         doc = publish(api, base, admin, 7)["document_id"]
+        flights = api.app.state.flights
+        joined = Event()
+        original = flights.run
+
+        async def observe(*args):
+            # A flight registers a caller before its first await, so a request
+            # sent after this event is always handled after the second join.
+            if flights.pending:
+                joined.set()
+            return await original(*args)
+
+        monkeypatch.setattr(flights, "run", observe)
         pause.append("/api/chat")
+
+        def late():
+            sleep(delay)
+            return ask(api, base, user)
+
         with ThreadPoolExecutor(max_workers=2) as pool:
-            waiting = [pool.submit(ask, api, base, user) for _ in range(2)]
+            first = pool.submit(ask, api, base, user)
             try:
                 assert started.wait(10)
-                api.delete(base + "/documents/" + doc, headers=admin)
+                second = pool.submit(late)
+                assert joined.wait(10)
+                assert api.delete(base + "/documents/" + doc, headers=admin).is_success
             finally:
                 api.portal.call(release.set)
-            assert all(w.result()["sources"] == [] for w in waiting)
-    assert events(caplog)[0] == "evidence_changed"
-    assert set(events(caplog)) <= {"evidence_changed", "no_evidence"}
+            assert first.result()["sources"] == second.result()["sources"] == []
+        assert flights.joined == 1
+    assert events(caplog) == ["evidence_changed", "evidence_changed"]
 
 
 def test_a_cached_answer_whose_source_changed_is_explained(caplog):

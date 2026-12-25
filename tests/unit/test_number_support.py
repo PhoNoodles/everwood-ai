@@ -86,3 +86,78 @@ def test_a_number_from_the_question_alone_is_not_evidence() -> None:
     # Deliberate: a customer can state a false number and invite agreement.
     cited = "Cancel at least 24 hours before."
     assert check(cited, "Yes, 30 hours is enough for the 24 hours needed.") == Answer()
+
+
+@pytest.mark.parametrize(
+    ("cited", "answer"),
+    [
+        # Accepted before this milestone and must stay accepted
+        ("We open 9am-5pm.", "We are open from 9 to 5pm."),
+        ("We open 9am to 5pm.", "Opening is at 9."),
+        ("Doors open at 9:00 AM.", "Doors open at 9."),
+        ("A 14-day limit applies.", "The limit in days is 14."),
+        ("Members save 15 percent.", "The percentage saved is 15."),
+        ("Entry is $50 - day pass only.", "Entry costs $50."),
+        ("A $50-day pass is sold.", "The pass costs $50."),
+        # One suffix covers a range
+        ("Open 10-4pm.", "Open 10am to 4pm."),
+        ("Open 10-4pm.", "Open 10 AM to 4 PM."),
+        ("Open 9-11am.", "Open 9am to 11am."),
+        ("Open 9\u201311 AM.", "Open 9 AM to 11 AM."),
+        ("Open 1 to 5 PM.", "Open 1 PM to 5 PM."),
+        ("Open 12-4pm.", "Open 12pm to 4pm."),
+        ("Open 10-12pm.", "Open 10am to 12pm."),
+        ("Open 10:00-4:30 pm.", "Open 10am to 4:30pm."),
+    ],
+)
+def test_supported_times_and_amounts_stay_accepted(cited: str, answer: str) -> None:
+    assert check(cited, answer).status == "answered"
+
+
+@pytest.mark.parametrize(
+    ("cited", "answer"),
+    [
+        ("Open 10-4pm.", "Open 10pm to 4pm."),
+        ("Open 10-4pm.", "Open 10am to 4am."),
+        ("Open 9-11am.", "Open 9pm to 11am."),
+        ("Open 1-5pm.", "Open 1am to 5pm."),
+        ("Open 12-4pm.", "Open 12am to 4pm."),
+        ("Rooms 10 and 4pm.", "Room 10am."),
+        ("A 14-day limit applies.", "The limit is 14 hours."),
+        ("A 14-day limit applies.", "The limit is $14."),
+        ("Doors open at 9:00 AM.", "Doors open at 9 PM."),
+        ("Doors open at 9:30 AM.", "Doors open at 9."),
+        # A unit or AM/PM that the source never gives is not supported.
+        ("Doors open at 5:30.", "Doors open at 5:30 PM."),
+        ("See rule 14.", "The limit is 14-day."),
+    ],
+)
+def test_inferred_times_and_units_are_bounded(cited: str, answer: str) -> None:
+    assert check(cited, answer) == Answer()
+
+
+MEANINGS = [
+    ["9 AM", "9am", "9 a.m.", "9:00 AM", "9:00am"],
+    ["9 PM", "9pm", "9 p.m.", "9:00 PM"],
+    ["9:30 AM", "9:30am", "9:30 a.m."],
+    ["14 days", "14 day", "14-day"],
+    ["14 business days", "14-business-day", "14 business-day"],
+    ["14 hours", "14-hour"],
+    ["14%", "14 %", "14 percent"],
+    ["$14", "$14.00"],
+    ["$14.50"],
+    ["\u00a314", "\u00a314.00"],
+    ["\u20ac14"],
+    ["$1,400", "$1400", "$1,400.00"],
+    ["\u20ac1.400"],
+    ["\u20ac1,400"],
+]
+
+
+@pytest.mark.parametrize("source", [f for forms in MEANINGS for f in forms])
+def test_every_format_supports_its_own_meaning_and_no_other(source: str) -> None:
+    for forms in MEANINGS:
+        for form in forms:
+            result = check(f"The value is {source} here.", f"It is {form} here.")
+            expected = "answered" if source in forms else "insufficient"
+            assert result.status == expected, form
