@@ -55,7 +55,8 @@ def test_blind_cases_share_nothing_with_tuning_fixtures() -> None:
     tenants = {d["tenant"] for d in DATA["documents"]}
     questions = {c["question"].casefold() for c in DATA["cases"]}
     for path in EVALS.glob("*.json"):
-        if path.name == "blind.json":
+        # The freeze manifest names datasets but is not one.
+        if path.name in ("blind.json", "freeze.json"):
             continue
         other = json.loads(path.read_text(encoding="utf8"))
         assert tenants.isdisjoint(d["tenant"] for d in other["documents"])
