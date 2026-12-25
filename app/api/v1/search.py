@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.v1.knowledge import Identity
 from app.cache import ExactCache, Grounded
 from app.flights import Flights
-from app.grounding import Answer, clarification_for, ground
+from app.grounding import Answer, MalformedDraft, Refusal, ground_outcome, screen
 from app.providers.models import Models
 from app.ranking import Options, rank
 from app.repositories.database import one
@@ -82,10 +82,9 @@ async def grounded_chat(
         raise HTTPException(422, "Only the question is permitted")
     models: Models = request.app.state.models
     index = await resolve(access, base)
-    if models.settings.early_clarification and (
-        prompt := clarification_for(body.question)
-    ):
-        return prompt
+    if models.settings.early_clarification and (screened := screen(body.question)):
+        request.state.refusal = screened.reason
+        return screened.answer
     cache: ExactCache = request.app.state.cache
     key = None
     if cache.mode == "answer":
@@ -97,25 +96,34 @@ async def grounded_chat(
                 cache.hits += 1
                 return entry.answer
             cache.drop(key)
+            request.state.refusal = Refusal.EVIDENCE_CHANGED
             return Answer()
 
     async def generate() -> Grounded:
         hits = await retrieve(access, index, models, body, cache)
-        result = await ground(models, body.question, hits)
-        return Grounded(chunks=[h.chunk for h in hits], answer=result)
-
-    if request.app.state.settings.single_flight:
-        flights: Flights[Grounded] = request.app.state.flights
-        fingerprint = cache.key(
-            access, index, body.question, options(index, models, body), flight=True
+        outcome = await ground_outcome(models, body.question, hits)
+        return Grounded(
+            chunks=[h.chunk for h in hits], answer=outcome.answer, reason=outcome.reason
         )
-        value = await flights.run(fingerprint, generate)
-    else:
-        value = await generate()
+
+    try:
+        if request.app.state.settings.single_flight:
+            flights: Flights[Grounded] = request.app.state.flights
+            fingerprint = cache.key(
+                access, index, body.question, options(index, models, body), flight=True
+            )
+            value = await flights.run(fingerprint, generate)
+        else:
+            value = await generate()
+    except MalformedDraft:
+        request.state.refusal = Refusal.MALFORMED_DRAFT
+        raise
+    request.state.refusal = value.reason
     # Every waiter checks its own authorization again before disclosure or fill.
     if value.chunks and not await visible_rows(access, index, value.chunks):
+        request.state.refusal = value.reason or Refusal.EVIDENCE_CHANGED
         return Answer()
     result = value.answer
     if key and result.status == "answered" and result.sources:
-        cache.put(key, value.model_dump_json().encode())
+        cache.put(key, value.model_dump_json(exclude={"reason"}).encode())
     return result

@@ -3,6 +3,8 @@
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
@@ -189,9 +191,47 @@ def _topics(words: list[str]) -> set[str]:
     return topics
 
 
+class Refusal(StrEnum):
+    """Why no substantive answer was returned. Stable, internal, content-free.
+
+    Logs and evaluation reports depend on these values. Add codes rather than
+    renaming them, and never derive one from customer or document text.
+    """
+
+    # Decided before generation
+    QUESTION_NEEDS_CONTEXT = "question_needs_context"
+    QUESTION_MULTIPLE = "question_multiple"
+    UNSAFE_QUESTION = "unsafe_question"
+    NO_EVIDENCE = "no_evidence"
+    UNSAFE_EVIDENCE = "unsafe_evidence"
+    MERCHANT_NOT_IN_EVIDENCE = "merchant_not_in_evidence"
+    # Chosen by the model
+    MODEL_INSUFFICIENT = "model_insufficient"
+    MODEL_NEEDS_CONTEXT = "model_needs_context"
+    MODEL_MULTIPLE = "model_multiple"
+    # Rejected drafts
+    MALFORMED_DRAFT = "malformed_draft"
+    EMPTY_ANSWER = "empty_answer"
+    MISSING_CITATION = "missing_citation"
+    UNKNOWN_SOURCE = "unknown_source"
+    UNSAFE_QUOTE = "unsafe_quote"
+    QUOTE_MISMATCH = "quote_mismatch"
+    UNSAFE_ANSWER = "unsafe_answer"
+    UNSUPPORTED_NUMBER = "unsupported_number"
+    # Sources withdrawn, replaced or no longer authorized before disclosure
+    EVIDENCE_CHANGED = "evidence_changed"
+
+
+class MalformedDraft(ModelError):
+    """The provider replied, but not with a usable draft."""
+
+
+MAX_QUOTE = 1000
+
+
 class Evidence(BaseModel):
     source: int = Field(ge=1, strict=True)
-    quote: str = Field(min_length=1, max_length=1000)
+    quote: str = Field(min_length=1, max_length=MAX_QUOTE)
 
 
 class Draft(BaseModel):
@@ -216,6 +256,14 @@ class Answer(BaseModel):
     sources: list[Citation] = Field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Outcome:
+    """A public answer with the private reason for any refusal."""
+
+    answer: Answer
+    reason: Refusal | None = None
+
+
 # An explicit evidence gap must not be labelled or cached as a complete answer.
 _GAP = re.compile(
     r"\b(?:sources?|texts?|passages?|documents?|information|policy|context) "
@@ -225,6 +273,64 @@ _GAP = re.compile(
     r"(?:text|sources?|documents?)\b",
     re.I,
 )
+
+
+# Characters that typesetting changes without changing the words.
+_TYPESET = {c: "['\u2018\u2019]" for c in "'\u2018\u2019"} | {
+    c: '["\u201c\u201d]' for c in '"\u201c\u201d'
+}
+# Spaces around at most one line break. A blank line separates two statements,
+# so only an exact copy may cross it. Possessive, so padding cannot backtrack.
+_INLINE = r"[^\S\r\n\v\f\x85\u2028\u2029]"
+_SPACING = rf"(?=\s){_INLINE}*+(?:\r\n|\r|\n)?+{_INLINE}*+"
+# A quote may not start or stop inside a word or a number such as 4.50 or 4:30.
+_START = r"(?<!\w)(?!(?<=\d[.,:])\d)"
+_END = r"(?!\w)(?!(?<=\d)[.,:]\d)"
+
+
+def locate(quote: str, body: str) -> str | None:
+    """Find a quote and return the stored text, whose layout may differ."""
+    if exact := re.search(_START + re.escape(quote) + _END, body):
+        return exact[0]
+    words = (
+        "".join(_TYPESET.get(c, re.escape(c)) for c in word) for word in quote.split()
+    )
+    match = re.search(_START + _SPACING.join(words) + _END, body)
+    return match[0] if match and len(match[0]) <= MAX_QUOTE else None
+
+
+type Quantity = tuple[str, str, str]
+
+_QUANTITY = re.compile(
+    r"(?P<currency>[$\u20ac\u00a3])?(?P<number>\d+(?:[.,:]\d+)*)"
+    r"(?:(?P<percent> ?%| percent\b)|(?:(?: ?- ?| )?(?P<unit>business[ -]days?"
+    r"|days?|hours?|minutes?|weeks?|months?|years?|[ap]m)\b"
+    r"| ?(?P<dotted>[ap]\.m\b)))?"
+)
+_GROUPED = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d\d)?")
+
+
+def quantities(text: str) -> set[Quantity]:
+    """Read currency, number and unit so that only formatting is ignored.
+
+    Anything ambiguous keeps its spelling: 3.1 and 3.10 can be versions, and a
+    euro price may use either separator for thousands.
+    """
+    found = set()
+    for m in _QUANTITY.finditer(" ".join(text.casefold().split())):
+        currency, number = m["currency"] or "", m["number"]
+        unit = (m["unit"] or m["dotted"] or "").replace(".", "").replace("-", " ")
+        if m["percent"]:
+            unit = "%"
+        elif unit in ("am", "pm"):
+            number = re.sub(r"^(\d{1,2}):00$", r"\1", number)
+        elif unit:
+            unit = unit.removesuffix("s")
+        if currency in ("$", "\u00a3") and (money := _GROUPED.fullmatch(number)):
+            cents = money[2] or ""
+            number = money[1].replace(",", "") + ("" if cents == ".00" else cents)
+        found.add((currency, number, unit))
+    return found
 
 
 def clarification() -> Answer:
@@ -238,53 +344,65 @@ def one_at_a_time() -> Answer:
     return Answer(answer="Could you please ask one question at a time?")
 
 
-def clarification_for(question: str) -> Answer | None:
+def screen(question: str) -> Outcome | None:
     if needs_context(question):
-        return clarification()
+        return Outcome(clarification(), Refusal.QUESTION_NEEDS_CONTEXT)
     if independent_questions(question):
-        return one_at_a_time()
+        return Outcome(one_at_a_time(), Refusal.QUESTION_MULTIPLE)
     return None
 
 
-def verify(raw: str, hits: list[Hit]) -> Answer:
+def clarification_for(question: str) -> Answer | None:
+    outcome = screen(question)
+    return outcome.answer if outcome else None
+
+
+def refuse(reason: Refusal) -> Outcome:
+    return Outcome(Answer(), reason)
+
+
+def review(raw: str, hits: list[Hit]) -> Outcome:
+    """Check a draft against its passages. Report the first failure only."""
     try:
         draft = Draft.model_validate_json(raw)
     except ValidationError:
-        raise ModelError from None
-    if draft.status == "clarify":
-        return clarification()
-    if draft.status == "multiple":
-        return one_at_a_time()
-    if draft.status == "insufficient" or not draft.answer.strip() or not draft.evidence:
-        return Answer()
+        raise MalformedDraft from None
+    match draft.status:
+        case "clarify":
+            return Outcome(clarification(), Refusal.MODEL_NEEDS_CONTEXT)
+        case "multiple":
+            return Outcome(one_at_a_time(), Refusal.MODEL_MULTIPLE)
+        case "insufficient":
+            return refuse(Refusal.MODEL_INSUFFICIENT)
+    if not draft.answer.strip():
+        return refuse(Refusal.EMPTY_ANSWER)
+    if not draft.evidence:
+        return refuse(Refusal.MISSING_CITATION)
     sources = []
     for item in draft.evidence:
         if item.source > len(hits):
-            return Answer()
+            return refuse(Refusal.UNKNOWN_SOURCE)
         hit = hits[item.source - 1]
         quote = item.quote.strip()
-        if (
-            not quote
-            or suspicious(quote)
-            or not re.search(r"(?<!\w)" + re.escape(quote) + r"(?!\w)", hit.body)
-        ):
-            return Answer()
-        sources.append(Citation(**hit.model_dump(), quote=quote))
-    numbers = (
-        r"[$€£]?\d+(?:[.,]\d+)*(?:%|\s+(?:business days?|days?|"
-        r"hours?|minutes?|weeks?|months?|years?|am|pm)\b)?"
-    )
-    cited = " ".join(c.quote for c in sources)
-
-    def facts(text: str) -> set[str]:
-        return set(re.findall(numbers, " ".join(text.casefold().split())))
-
-    if suspicious(draft.answer) or facts(draft.answer) - facts(cited):
-        return Answer()
+        if suspicious(quote):
+            return refuse(Refusal.UNSAFE_QUOTE)
+        stored = locate(quote, hit.body) if quote else None
+        if stored is None:
+            return refuse(Refusal.QUOTE_MISMATCH)
+        sources.append(Citation(**hit.model_dump(), quote=stored))
+    if suspicious(draft.answer):
+        return refuse(Refusal.UNSAFE_ANSWER)
+    supported = set[Quantity]().union(*(quantities(c.quote) for c in sources))
+    if quantities(draft.answer) - supported:
+        return refuse(Refusal.UNSUPPORTED_NUMBER)
     status = draft.status
     if status == "answered" and _GAP.search(" ".join(draft.answer.split())):
         status = "partial"
-    return Answer(status=status, answer=draft.answer, sources=sources)
+    return Outcome(Answer(status=status, answer=draft.answer, sources=sources))
+
+
+def verify(raw: str, hits: list[Hit]) -> Answer:
+    return review(raw, hits).answer
 
 
 _MERCHANT = re.compile(
@@ -308,15 +426,24 @@ def merchant_evidence(question: str, hits: list[Hit]) -> list[Hit]:
     return hits
 
 
-async def ground(models: Models, question: str, hits: list[Hit]) -> Answer:
-    if prompt := clarification_for(question):
-        return prompt
-    hits = merchant_evidence(question, passages(hits))
-    if not hits or suspicious(question):
-        return Answer()
+async def ground_outcome(models: Models, question: str, hits: list[Hit]) -> Outcome:
+    if screened := screen(question):
+        return screened
+    if suspicious(question):
+        return refuse(Refusal.UNSAFE_QUESTION)
+    if not hits:
+        return refuse(Refusal.NO_EVIDENCE)
+    if not (safe := passages(hits)):
+        return refuse(Refusal.UNSAFE_EVIDENCE)
+    if not (hits := merchant_evidence(question, safe)):
+        return refuse(Refusal.MERCHANT_NOT_IN_EVIDENCE)
     context = [{"source": i, "text": h.body} for i, h in enumerate(hits, 1)]
     raw = await models.answer(
         SYSTEM,
         json.dumps({"question": question, "sources": context}, ensure_ascii=False),
     )
-    return verify(raw, hits)
+    return review(raw, hits)
+
+
+async def ground(models: Models, question: str, hits: list[Hit]) -> Answer:
+    return (await ground_outcome(models, question, hits)).answer

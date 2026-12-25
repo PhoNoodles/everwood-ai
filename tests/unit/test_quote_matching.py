@@ -1,0 +1,163 @@
+"""Formatting may differ between a draft and its source. Wording may not."""
+
+import json
+from uuid import uuid4
+
+import pytest
+
+from app.grounding import Answer, verify
+from app.repositories.retrieval import Hit
+
+
+def passage(text: str) -> Hit:
+    return Hit(
+        chunk=uuid4(),
+        version=uuid4(),
+        document=uuid4(),
+        name="policy.pdf",
+        page=1,
+        ordinal=0,
+        score=1,
+        body=text,
+    )
+
+
+def check(
+    body: str, quote: str, answer: str = "Yes.", *others: str, source: int = 1
+) -> Answer:
+    raw = json.dumps(
+        {
+            "status": "answered",
+            "answer": answer,
+            "evidence": [{"source": source, "quote": quote}],
+        }
+    )
+    return verify(raw, [passage(text) for text in (body, *others)])
+
+
+@pytest.mark.parametrize(
+    ("body", "quote", "cited"),
+    [
+        (
+            "Fees apply. Refunds are issued\nwithin 5 business days. Ask staff.",
+            "Refunds are issued within 5 business days.",
+            "Refunds are issued\nwithin 5 business days.",
+        ),
+        (
+            "Refunds are issued \r\n  within 5 business days.",
+            "Refunds are issued within 5 business days.",
+            "Refunds are issued \r\n  within 5 business days.",
+        ),
+        (
+            "Gold plan   $40   12 visits",
+            "Gold plan $40 12 visits",
+            "Gold plan   $40   12 visits",
+        ),
+        (
+            "Ask staff\u00a0first.",
+            "Ask staff first.",
+            "Ask staff\u00a0first.",
+        ),
+        (
+            "We don\u2019t charge for pickup.",
+            "We don't charge for pickup.",
+            "We don\u2019t charge for pickup.",
+        ),
+        (
+            "We don't charge for pickup.",
+            "We don\u2019t charge for pickup.",
+            "We don't charge for pickup.",
+        ),
+        (
+            "Mark it \u201cfragile\u201d first.",
+            'Mark it "fragile" first.',
+            "Mark it \u201cfragile\u201d first.",
+        ),
+    ],
+)
+def test_formatting_differences_cite_the_stored_text(
+    body: str, quote: str, cited: str
+) -> None:
+    result = check(body, quote)
+    assert result.status == "answered"
+    assert [s.quote for s in result.sources] == [cited]
+
+
+@pytest.mark.parametrize(
+    ("body", "quote"),
+    [
+        ("Deposits are not refundable.", "Deposits are refundable."),
+        ("Deposits are refundable.", "Deposits are not refundable."),
+        ("We don\u2019t charge for pickup.", "We do charge for pickup."),
+        ("We can\u2019t ship glass.", "We cant ship glass."),
+        ("Refunds are issued\nwithin 5 days.", "Refunds are issued within 6 days."),
+        ("Refunds take 5\nbusiness days.", "Refunds take 5 days."),
+        ("Aprons cost\n$4.", "Aprons cost \u00a34."),
+        ("Aprons cost\n$14.", "Aprons cost $1"),
+        ("Closed on\n5 March.", "Closed on 3 May."),
+        ("Members may\ncancel.", "members may cancel."),
+        # Words must keep the separation that the source gave them.
+        ("Everyday passes work.", "Every day passes work."),
+        ("Bring no table.", "Bring notable."),
+        ("Pickup is free. Ask first. Tips welcome.", "Pickup is free. Tips welcome."),
+    ],
+)
+def test_changed_wording_is_still_rejected(body: str, quote: str) -> None:
+    assert check(body, quote) == Answer()
+
+
+def test_a_reworded_line_break_cannot_join_separate_paragraphs() -> None:
+    body = "Deposits are refundable\n\nif the event is cancelled by us."
+    assert (
+        check(body, "Deposits are refundable if the event is cancelled by us.")
+        == Answer()
+    )
+
+
+def test_quotes_cannot_be_stitched_from_two_sources() -> None:
+    assert (
+        check(
+            "Refunds are issued",
+            "Refunds are issued within 5 days.",
+            "Yes.",
+            "within 5 days.",
+        )
+        == Answer()
+    )
+
+
+def test_exact_copies_keep_working_whatever_their_layout() -> None:
+    body = "Gold plan\n\n$40"
+    assert check(body, body).sources[0].quote == body
+
+
+def test_the_restored_quote_stays_within_the_published_length() -> None:
+    # Callers reject citations over 1000 characters, so padding cannot exceed it.
+    assert check("free" + " " * 1000 + "pickup", "free pickup") == Answer()
+
+
+def test_pathological_spacing_is_checked_quickly() -> None:
+    body = ("a " * 1500).strip()
+    assert check(body, ("a " * 499) + "b") == Answer()
+
+
+@pytest.mark.parametrize(
+    ("body", "quote"),
+    [
+        ("Aprons cost $4.50 each.", "Aprons cost $4"),
+        ("Aprons cost $4,500 each.", "Aprons cost $4"),
+        ("Add 12.50 for delivery.", "50 for delivery."),
+        ("Doors open at 4:30 PM.", "Doors open at 4"),
+    ],
+)
+def test_a_quote_cannot_cut_a_number_short(body: str, quote: str) -> None:
+    assert check(body, quote) == Answer()
+
+
+def test_a_number_may_end_a_quoted_sentence() -> None:
+    assert check("Aprons cost $4. Clay is free.", "Aprons cost $4").sources
+
+
+def test_text_run_together_after_a_number_can_still_be_quoted() -> None:
+    assert check("Item 1.Refunds take a week.", "Refunds take a week.").sources
+    assert check("See rule b.5 for details.", "See rule b").sources

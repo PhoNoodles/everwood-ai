@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Callable
 
 import httpx
@@ -134,3 +135,26 @@ def test_generate_answer_errors(
                 await ollama_client.generate_answer("Hello")
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("system", "expected"),
+    [("Answer from sources.", 0), ("", None)],
+)
+def test_only_grounded_answers_use_a_fixed_temperature(
+    system: str, expected: int | None
+) -> None:
+    sent: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["options"])
+        return mock_handler(request)
+
+    async def run() -> None:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            await create_ollama_client(client).generate_answer("Hello", system=system)
+
+    asyncio.run(run())
+    assert sent[0].get("temperature") == expected
+    assert sent[0]["num_ctx"] == 4096

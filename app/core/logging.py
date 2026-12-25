@@ -85,7 +85,7 @@ class JsonFormatter(logging.Formatter):
             "message": self._message(record),
         }
         if record.name == "app.api.limits" and record.msg == "API request":
-            for key in ("request_id", "route", "status", "elapsed_ms"):
+            for key in ("request_id", "route", "status", "elapsed_ms", "refusal"):
                 entry[key] = getattr(record, key, None)
         if record.exc_info and record.exc_info[0] is not None:
             exc_type, exc, trace = record.exc_info

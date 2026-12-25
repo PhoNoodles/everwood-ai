@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, TypeAdapter
 
 from app.core.config import Settings
-from app.grounding import SYSTEM, Answer
+from app.grounding import SYSTEM, Answer, Refusal
 from app.repositories.database import Access
 from app.repositories.retrieval import Hit, Resolved, visible_rows
 
@@ -42,6 +42,8 @@ class References(BaseModel):
 class Grounded(BaseModel):
     chunks: list[UUID]
     answer: Answer
+    # Shared with waiting requests for logging. Only full answers are cached.
+    reason: Refusal | None = None
 
 
 @dataclass

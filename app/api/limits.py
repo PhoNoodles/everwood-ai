@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import _error_response
 from app.core.config import Settings
+from app.grounding import Refusal
 
 
 class Limits:
@@ -29,6 +30,8 @@ class Limits:
         request_id = uuid4().hex
         status = 500
         sent = False
+        # Set here so that every nested copy of the scope shares one dictionary.
+        state = scope.setdefault("state", {})
 
         async def observed(message: Message) -> None:
             nonlocal status, sent
@@ -57,6 +60,7 @@ class Limits:
             else:
                 await self._serve(scope, receive, observed)
         finally:
+            refusal = state.get("refusal")
             logging.getLogger(__name__).info(
                 "API request",
                 extra={
@@ -64,6 +68,8 @@ class Limits:
                     "route": getattr(scope.get("route"), "name", "unmatched"),
                     "status": status,
                     "elapsed_ms": round((time.monotonic() - started) * 1000, 2),
+                    # Never log an arbitrary string, only a known code.
+                    "refusal": refusal.value if type(refusal) is Refusal else None,
                 },
             )
 

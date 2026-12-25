@@ -1,3 +1,5 @@
+from typing import Any
+
 import httpx
 from pydantic import BaseModel, ValidationError
 
@@ -46,13 +48,15 @@ class OllamaClient:
         self.num_predict = num_predict
         self.keep_alive = keep_alive
         self.think = think
+        # Match Groq. None restores the model default for evaluation only.
+        self.grounded_temperature: float | None = 0
 
     async def generate_answer(self, question: str, *, system: str = "") -> str:
         async with track("generate", "ollama", self.model) as usage:
             return await self._generate(question, system, usage)
 
     async def _generate(self, question: str, system: str, usage: Usage) -> str:
-        payload = {
+        payload: dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {
@@ -75,6 +79,8 @@ class OllamaClient:
                 {"role": "user", "content": question},
             ]
             payload["format"] = "json"
+            if self.grounded_temperature is not None:
+                payload["options"]["temperature"] = self.grounded_temperature
         url = f"{self.base_url}/api/chat"
 
         try:
