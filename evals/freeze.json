@@ -1,0 +1,17 @@
+{
+  "candidate": "ba02eaabed9a72c73646fcef3ff1381550c82e85",
+  "paths": [
+    "app",
+    "checks",
+    "evals",
+    ":(exclude)evals/freeze.json",
+    "pyproject.toml",
+    "supabase",
+    "uv.lock"
+  ],
+  "datasets": {
+    "blind": "0f13e0afd146dacd951995694ec5fe1943b849aae51a5290888b59d73a58ad03",
+    "independent": "606b973c3146c2c0a9bfe41c67aac4b71b06a6c45ce6f889b6f9bd9b1e61d934",
+    "intent": "967f656869902df29b41949d9f4ed9e416cbc99f56d7b0cbb400faa3ff517a1f"
+  }
+}
