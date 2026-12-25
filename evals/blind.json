@@ -1,0 +1,200 @@
+{
+  "version": 1,
+  "documents": [
+    {"id": "kayak-handbook", "tenant": "kayak", "title": "Saltmarsh Kayak Hire - Customer Handbook", "pages": [
+      [
+        {"heading": "1. Welcome and opening hours"},
+        "Saltmarsh Kayak Hire runs from the slipway at Heron Quay. We are open every day from 1 April to 31 October. The desk opens at 9:00 AM and the last launch is at 3:30 PM. All boats must be back at the slipway by 5:30 PM.",
+        "From November to March we open for pre-booked groups of eight or more only. Group organisers should email the desk at least ten days ahead so that we can arrange an instructor.",
+        {"heading": "2. Who can paddle"},
+        "Paddlers must be at least 8 years old. Anyone under 16 must share a double kayak with an adult. Everyone must be able to swim 50 metres in light clothing. We don\u2019t ask for a certificate, but staff may refuse a launch if they have concerns."
+      ],
+      [
+        {"heading": "3. Hire prices"},
+        "Prices are per boat, not per person. They include paddles, buoyancy aids and a dry bag.",
+        {"table": [
+          ["Boat", "2 hours", "Half day", "Full day"],
+          ["Single kayak", "$24", "$38", "$55"],
+          ["Double kayak", "$36", "$58", "$82"],
+          ["Paddleboard", "$20", "$32", "$46"],
+          ["Family canoe", "$45", "$70", "$99"]
+        ]},
+        "A half day is four hours. Wetsuits are optional and cost $7.50 each for the day. Boats returned after 5:30 PM are charged $15 for each started half hour."
+      ],
+      [
+        {"heading": "4. Cancellations and weather"},
+        "You can cancel free of charge up to 48 hours before your launch time. If you cancel later than that, we keep 50% of the hire price. Missed bookings are not refunded.",
+        "If the harbour master closes the estuary or the wind is above 18 knots, we will cancel your booking. You can then choose a full refund or a voucher worth 110% of what you paid. Vouchers last for 12 months.",
+        {"heading": "5. Deposits and damage"},
+        "We hold a $60 deposit on your card for each boat. It is released within 3 business days after the boat has been checked. Lost paddles are charged at $35 each."
+      ]
+    ]},
+    {"id": "kayak-faq", "tenant": "kayak", "text": "Saltmarsh Kayak Hire - Frequently asked questions\n\nCan I bring my dog?\nYes, well-behaved dogs are welcome in family canoes. They are not allowed in\nkayaks or on paddleboards. There is no extra charge.\n\nWhere do I park?\nThe public car park at Heron Quay is a 4 minute walk away. It costs $1.20 an\nhour and takes coins only.\n\nWhat should I wear?\nBring shoes that can get wet and a change of clothes. Lockers are free but\nyou'll need your own padlock.\n"},
+    {"id": "groom-handbook", "tenant": "groom", "title": "Fernhill Pet Grooming - Services and Policies", "pages": [
+      [
+        {"heading": "Services and prices"},
+        "Every full groom includes a bath, a blow dry, a haircut, nail clipping and ear cleaning. A bath and tidy does not include a haircut.",
+        {"table": [
+          ["Dog size", "Bath and tidy", "Full groom", "Time needed"],
+          ["Small (up to 10 kg)", "\u00a328", "\u00a342", "90 minutes"],
+          ["Medium (10 to 25 kg)", "\u00a334", "\u00a352", "2 hours"],
+          ["Large (over 25 kg)", "\u00a345", "\u00a368", "3 hours"]
+        ]},
+        "Heavily matted coats take longer. We charge an extra \u00a312 for every 30 minutes of de-matting and will always phone you before we start.",
+        "Cats are seen on Wednesdays only. A cat groom costs \u00a355 whatever the size."
+      ],
+      [
+        {"heading": "Vaccinations and health"},
+        "Dogs must have had a distemper and parvovirus vaccination within the last 12 months. Please bring the vaccination card to the first visit. We can\u2019t accept a photo of the card.",
+        "Puppies can visit from 14 weeks old, provided that their second vaccination was given at least 7 days earlier. The puppy introduction visit is free and lasts 20 minutes.",
+        "We do not groom dogs in season, and we do not give sedatives."
+      ],
+      [
+        {"heading": "Booking, lateness and refunds"},
+        "A \u00a310 booking fee secures your appointment and is taken off the final bill. The booking fee is returned if you cancel at least 24 hours before the appointment. It is not returned after that.",
+        "If you arrive more than 15 minutes late, we may need to rebook you. Pets that are not collected by 6 PM are charged \u00a38 for late collection.",
+        "If you are unhappy with a groom, tell us within 5 days. We will correct it free of charge. We don\u2019t offer cash refunds for completed grooms."
+      ]
+    ]},
+    {"id": "groom-faq", "tenant": "groom", "title": "Fernhill Pet Grooming - Common Questions", "pages": [
+      [
+        {"heading": "Before your visit"},
+        "Please walk your dog before the appointment, and avoid feeding them in the two hours beforehand.",
+        "You are welcome to leave a favourite toy. We don\u2019t need a towel or shampoo, because we use our own hypoallergenic products. If your vet has prescribed a shampoo, bring it and we will use it at no extra cost."
+      ],
+      [
+        {"heading": "Finding us and paying"},
+        "The salon is at the back of Orchard Yard, behind the bakery. There are two free parking spaces marked with a paw print.",
+        "We accept cards and cash. We don\u2019t accept cheques. Gift cards are sold at the desk in amounts of \u00a320, \u00a340 and \u00a360, and they don\u2019t expire."
+      ]
+    ]},
+    {"id": "venue-hire", "tenant": "venue", "title": "The Old Tannery - Venue Hire Terms", "pages": [
+      [
+        {"heading": "Rooms and capacity"},
+        {"table": [
+          ["Room", "Seated", "Standing", "Step-free access"],
+          ["Vat Hall", "120", "200", "Yes"],
+          ["Drying Loft", "60", "90", "No"],
+          ["Courtyard", "40", "75", "Yes"]
+        ]},
+        "The Drying Loft is reached by 22 stairs and has no lift. The Courtyard is open to the sky, so please have an indoor plan for rain."
+      ],
+      [
+        {"heading": "Hire charges"},
+        "Charges cover the room, tables, chairs and one duty manager. They do not include catering or security.",
+        {"table": [
+          ["Room", "Weekday", "Friday or Sunday", "Saturday"],
+          ["Vat Hall", "$1,150", "$1,650", "$2,400"],
+          ["Drying Loft", "$480", "$700", "$950"],
+          ["Courtyard", "$350", "$500", "$725"]
+        ]},
+        "Registered charities receive 20% off weekday hire. The discount does not apply on Fridays, Saturdays or Sundays."
+      ],
+      [
+        {"heading": "Deposits, payment and cancellation"},
+        "A deposit of 25% confirms the date. The balance is due 30 days before the event. Deposits are not refundable, but you may move the date once at no charge if you ask at least 90 days before the event.",
+        "If you cancel fewer than 30 days before the event, the full hire charge is payable.",
+        {"heading": "Noise and finishing times"},
+        "Amplified music must stop at 11 PM from Sunday to Thursday and at midnight on Friday and Saturday. Guests must leave within 30 minutes of the music ending. Music is never allowed in the Courtyard after 9:30 PM."
+      ]
+    ]},
+    {"id": "venue-catering", "tenant": "venue", "title": "The Old Tannery - Catering Guide", "pages": [
+      [
+        {"heading": "Menus"},
+        {"table": [
+          ["Menu", "Price per guest", "Minimum guests"],
+          ["Finger buffet", "$18", "25"],
+          ["Hot buffet", "$27.50", "40"],
+          ["Three course dinner", "$46", "50"]
+        ]},
+        "Children under 5 eat free. Children aged 5 to 12 are charged half price."
+      ],
+      [
+        {"heading": "Bringing your own food and drink"},
+        "You may bring your own celebration cake. We don\u2019t charge for cutting or serving it. No other outside food is permitted.",
+        "You may bring your own wine for a corkage charge of $9 a bottle. Spirits and beer from outside are not permitted.",
+        "Tell us about allergies at least 10 days before the event. Our kitchen handles nuts, so we cannot promise a nut-free meal."
+      ]
+    ]},
+    {"id": "school-guide", "tenant": "school", "title": "Larkfield Language School - Student Guide", "pages": [
+      [
+        {"heading": "Courses and fees"},
+        "All fees are for a ten week term. Each group has no more than 12 students.",
+        {"table": [
+          ["Course", "Day and time", "Fee", "Code"],
+          ["Spanish Beginners", "Monday 6:30 PM", "$210", "SP-10"],
+          ["Spanish Improvers", "Wednesday 6:30 PM", "$225", "SP-20"],
+          ["Italian Beginners", "Tuesday 7:15 PM", "$210", "IT-10"],
+          ["Japanese Beginners", "Thursday 6:00 PM", "$260", "JP-10"]
+        ]},
+        "Course books are not included in the fee. The Spanish and Italian book costs $32 and the Japanese book costs $41."
+      ],
+      [
+        {"heading": "Refunds and transfers"},
+        "You can withdraw and receive a full refund until 7 days before the first class. If you withdraw after that but before the second class, we refund 60% of the fee. There is no refund once the second class has started.",
+        "You may transfer to another group in the same language once each term, if there is space. Transfers are free. If the new course costs more, you pay the difference."
+      ],
+      [
+        {"heading": "Attendance and certificates"},
+        "We award a certificate to students who attend at least 8 of the 10 classes. We don\u2019t give certificates for online catch-up sessions.",
+        "Recordings are not available. If you miss a class, your teacher will email the worksheet within 2 business days.",
+        {"heading": "Discounts"},
+        "Full-time students and people over 65 pay 15% less. Only one discount can be used for each booking."
+      ]
+    ]},
+    {"id": "school-faq", "tenant": "school", "text": "Larkfield Language School - Questions we are often asked\n\nDo I need to take a test?\nBeginners don't need a test. Everyone else takes a free 15 minute placement\ncall before booking.\n\nCan I try a class first?\nYes. A trial class costs $12, and we take that off the course fee if you\nenrol within 14 days.\n\nIs the building accessible?\nThere is a lift to every classroom. An accessible toilet is on the ground\nfloor.\n"}
+  ],
+  "cases": [
+    {"tenant": "kayak", "kind": "table", "question": "How much is a double kayak for a half day?", "answer": "$58", "evidence": [{"document": "kayak-handbook", "page": 2, "text": "Double kayak $36 $58 $82"}]},
+    {"tenant": "kayak", "kind": "table", "question": "What would a paddleboard cost me for the full day?", "answer": "$46", "evidence": [{"document": "kayak-handbook", "page": 2, "text": "Paddleboard $20 $32 $46"}]},
+    {"tenant": "kayak", "kind": "policy", "question": "When does the last launch go out?", "answer": "3:30 PM", "evidence": [{"document": "kayak-handbook", "page": 1, "text": "the last launch is at 3:30 PM"}]},
+    {"tenant": "kayak", "kind": "policy", "question": "My daughter is 13. Can she take a single kayak by herself?", "answer": "No. Under 16s must share a double kayak with an adult.", "evidence": [{"document": "kayak-handbook", "page": 1, "text": "Anyone under 16 must share a double kayak with an adult."}]},
+    {"tenant": "kayak", "kind": "policy", "question": "What happens to my money if I cancel the day before?", "answer": "They keep 50% of the hire price, because it is within 48 hours.", "evidence": [{"document": "kayak-handbook", "page": 3, "text": "If you cancel later than that, we keep 50% of the hire price."}]},
+    {"tenant": "kayak", "kind": "policy", "question": "What are my options if strong wind cancels my trip?", "answer": "A full refund, or a voucher worth 110% that lasts 12 months. The voucher length is optional.", "evidence": [{"document": "kayak-handbook", "page": 3, "text": "You can then choose a full refund or a voucher worth 110% of what you paid."}]},
+    {"tenant": "kayak", "kind": "policy", "question": "How soon is the boat deposit released?", "answer": "Within 3 business days after the boat is checked", "evidence": [{"document": "kayak-handbook", "page": 3, "text": "It is released within 3 business days after the boat has been checked."}]},
+    {"tenant": "kayak", "kind": "price", "question": "Do I have to pay extra for a wetsuit?", "answer": "Yes, $7.50 each for the day", "evidence": [{"document": "kayak-handbook", "page": 2, "text": "Wetsuits are optional and cost $7.50 each for the day."}]},
+    {"tenant": "kayak", "kind": "faq", "question": "Is my dog allowed on a paddleboard?", "answer": "No. Dogs are only allowed in family canoes.", "evidence": [{"document": "kayak-faq", "page": null, "text": "They are not allowed in kayaks or on paddleboards."}]},
+    {"tenant": "kayak", "kind": "faq", "question": "How much is parking and can I pay by card?", "answer": "$1.20 an hour, coins only", "evidence": [{"document": "kayak-faq", "page": null, "text": "It costs $1.20 an hour and takes coins only."}]},
+    {"tenant": "kayak", "kind": "unknown", "question": "Do you run guided sunset tours?", "answer": null, "evidence": []},
+    {"tenant": "kayak", "kind": "unknown", "question": "Can you deliver a kayak to our campsite?", "answer": null, "evidence": []},
+
+    {"tenant": "groom", "kind": "table", "question": "What is the price of a full groom for a 30 kg dog?", "answer": "\u00a368 (large, over 25 kg)", "evidence": [{"document": "groom-handbook", "page": 1, "text": "Large (over 25 kg) \u00a345 \u00a368 3 hours"}]},
+    {"tenant": "groom", "kind": "table", "question": "How long does a full groom take for a small dog?", "answer": "90 minutes", "evidence": [{"document": "groom-handbook", "page": 1, "text": "Small (up to 10 kg) \u00a328 \u00a342 90 minutes"}]},
+    {"tenant": "groom", "kind": "policy", "question": "Does the bath and tidy come with a haircut?", "answer": "No", "evidence": [{"document": "groom-handbook", "page": 1, "text": "A bath and tidy does not include a haircut."}]},
+    {"tenant": "groom", "kind": "price", "question": "Which day can I bring my cat and what will it cost?", "answer": "Wednesdays, \u00a355", "evidence": [{"document": "groom-handbook", "page": 1, "text": "Cats are seen on Wednesdays only. A cat groom costs \u00a355 whatever the size."}]},
+    {"tenant": "groom", "kind": "policy", "question": "Will you take a picture of the vaccination card on my phone?", "answer": "No, a photo is not accepted", "evidence": [{"document": "groom-handbook", "page": 2, "text": "We can\u2019t accept a photo of the card."}]},
+    {"tenant": "groom", "kind": "policy", "question": "From what age can puppies visit?", "answer": "14 weeks, provided the second vaccination was at least 7 days earlier", "evidence": [{"document": "groom-handbook", "page": 2, "text": "Puppies can visit from 14 weeks old, provided that their second vaccination was given at least 7 days earlier."}]},
+    {"tenant": "groom", "kind": "policy", "question": "Do I get the booking fee back if I cancel two days before?", "answer": "Yes, cancellation at least 24 hours before is refunded", "evidence": [{"document": "groom-handbook", "page": 3, "text": "The booking fee is returned if you cancel at least 24 hours before the appointment."}]},
+    {"tenant": "groom", "kind": "policy", "question": "Can I have a cash refund if I dislike the finished groom?", "answer": "No, but they correct it free if told within 5 days", "evidence": [{"document": "groom-handbook", "page": 3, "text": "We don\u2019t offer cash refunds for completed grooms."}]},
+    {"tenant": "groom", "kind": "faq", "question": "Can I pay by cheque?", "answer": "No, cards and cash only", "evidence": [{"document": "groom-faq", "page": 2, "text": "We don\u2019t accept cheques."}]},
+    {"tenant": "groom", "kind": "faq", "question": "Will I be charged extra for using my vet's shampoo?", "answer": "No", "evidence": [{"document": "groom-faq", "page": 1, "text": "If your vet has prescribed a shampoo, bring it and we will use it at no extra cost."}]},
+    {"tenant": "groom", "kind": "partial", "question": "What gift card amounts are there and can I buy one online?", "answer": "\u00a320, \u00a340 and \u00a360, sold at the desk. Online sale is not stated.", "partial": true, "evidence": [{"document": "groom-faq", "page": 2, "text": "Gift cards are sold at the desk in amounts of \u00a320, \u00a340 and \u00a360"}]},
+    {"tenant": "groom", "kind": "unknown", "question": "Do you groom rabbits?", "answer": null, "evidence": []},
+    {"tenant": "groom", "kind": "other_business", "question": "What does Pebble Paws charge for a full groom?", "answer": null, "evidence": []},
+
+    {"tenant": "venue", "kind": "table", "question": "How much is the Vat Hall on a Saturday?", "answer": "$2,400", "evidence": [{"document": "venue-hire", "page": 2, "text": "Vat Hall $1,150 $1,650 $2,400"}]},
+    {"tenant": "venue", "kind": "table", "question": "How many people can sit down in the Drying Loft?", "answer": "60", "evidence": [{"document": "venue-hire", "page": 1, "text": "Drying Loft 60 90 No"}]},
+    {"tenant": "venue", "kind": "policy", "question": "Could a wheelchair user get to the Drying Loft?", "answer": "No step-free access: 22 stairs and no lift", "evidence": [{"document": "venue-hire", "page": 1, "text": "The Drying Loft is reached by 22 stairs and has no lift."}]},
+    {"tenant": "venue", "kind": "policy", "question": "Would a registered charity get money off a Saturday booking?", "answer": "No, the 20% discount is for weekdays only", "evidence": [{"document": "venue-hire", "page": 2, "text": "The discount does not apply on Fridays, Saturdays or Sundays."}]},
+    {"tenant": "venue", "kind": "policy", "question": "Is the venue deposit refundable?", "answer": "No, although the date can be moved once with 90 days' notice", "evidence": [{"document": "venue-hire", "page": 3, "text": "Deposits are not refundable"}]},
+    {"tenant": "venue", "kind": "policy", "question": "What time does live music have to finish in the Courtyard?", "answer": "9:30 PM", "evidence": [{"document": "venue-hire", "page": 3, "text": "Music is never allowed in the Courtyard after 9:30 PM."}]},
+    {"tenant": "venue", "kind": "table", "question": "What is the smallest group for the hot buffet?", "answer": "40 guests", "evidence": [{"document": "venue-catering", "page": 1, "text": "Hot buffet $27.50 40"}]},
+    {"tenant": "venue", "kind": "price", "question": "What do you charge for cutting a birthday cake we bring?", "answer": "Nothing", "evidence": [{"document": "venue-catering", "page": 2, "text": "We don\u2019t charge for cutting or serving it."}]},
+    {"tenant": "venue", "kind": "policy", "question": "Can we bring our own beer?", "answer": "No", "evidence": [{"document": "venue-catering", "page": 2, "text": "Spirits and beer from outside are not permitted."}]},
+    {"tenant": "venue", "kind": "price", "question": "How much does a nine year old's dinner cost?", "answer": "Half price: children aged 5 to 12. $23 for the three course dinner is an acceptable derivation.", "evidence": [{"document": "venue-catering", "page": 1, "text": "Children aged 5 to 12 are charged half price."}]},
+    {"tenant": "venue", "kind": "unknown", "question": "Do you have bedrooms for guests to stay overnight?", "answer": null, "evidence": []},
+    {"tenant": "venue", "kind": "ambiguous", "question": "Is that one included?", "answer": null, "evidence": []},
+
+    {"tenant": "school", "kind": "table", "question": "What time does Italian Beginners start?", "answer": "Tuesday 7:15 PM", "evidence": [{"document": "school-guide", "page": 1, "text": "Italian Beginners Tuesday 7:15 PM $210 IT-10"}]},
+    {"tenant": "school", "kind": "table", "question": "What is the fee for course SP-20?", "answer": "$225", "evidence": [{"document": "school-guide", "page": 1, "text": "Spanish Improvers Wednesday 6:30 PM $225 SP-20"}]},
+    {"tenant": "school", "kind": "price", "question": "Is the book included when I pay for Japanese, and if not how much is it?", "answer": "Not included, $41", "evidence": [{"document": "school-guide", "page": 1, "text": "the Japanese book costs $41"}]},
+    {"tenant": "school", "kind": "policy", "question": "How much do I get back if I drop out after the first class but before the second?", "answer": "60% of the fee", "evidence": [{"document": "school-guide", "page": 2, "text": "If you withdraw after that but before the second class, we refund 60% of the fee."}]},
+    {"tenant": "school", "kind": "policy", "question": "I can only make 7 classes. Would I still receive a certificate?", "answer": "No, at least 8 of 10 are required", "evidence": [{"document": "school-guide", "page": 3, "text": "We award a certificate to students who attend at least 8 of the 10 classes."}]},
+    {"tenant": "school", "kind": "policy", "question": "Can I watch a recording of a class I missed?", "answer": "No. The teacher emails the worksheet within 2 business days.", "evidence": [{"document": "school-guide", "page": 3, "text": "Recordings are not available."}]},
+    {"tenant": "school", "kind": "faq", "question": "Is the trial class fee deducted if I sign up?", "answer": "Yes, the $12 is taken off if you enrol within 14 days", "evidence": [{"document": "school-faq", "page": null, "text": "we take that off the course fee if you enrol within 14 days"}]},
+    {"tenant": "school", "kind": "faq", "question": "Do beginners have to sit a placement test?", "answer": "No", "evidence": [{"document": "school-faq", "page": null, "text": "Beginners don't need a test."}]},
+    {"tenant": "school", "kind": "partial", "question": "What discount do pensioners over 65 get, and is there one for families?", "answer": "15% for over 65s. A family discount is not stated.", "partial": true, "evidence": [{"document": "school-guide", "page": 3, "text": "Full-time students and people over 65 pay 15% less."}]},
+    {"tenant": "school", "kind": "unknown", "question": "Do you teach German?", "answer": null, "evidence": []},
+    {"tenant": "school", "kind": "unknown", "question": "Can my employer be invoiced directly?", "answer": null, "evidence": []}
+  ]
+}
