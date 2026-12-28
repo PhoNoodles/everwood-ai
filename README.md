@@ -11,6 +11,8 @@ Start with the [learning guide](docs/learning.md), [progress tracker](docs/progr
 [experiment index](docs/experiments/README.md)
 and [provider decision](docs/architecture/0009-hosted-development.md).
 
+See [staging evidence and remaining gates](docs/staging.md).
+
 ## Vision
 
 Businesses upload their own documents and deploy chatbots that answer customer
