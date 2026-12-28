@@ -438,6 +438,9 @@ def overall(results):
         ValueError,
     ):
         return "inconclusive"
+    reviewer = results["blind"][0].get("reviewed_by")
+    if not isinstance(reviewer, str) or not reviewer.strip():
+        return "inconclusive"
     origins = []
     for report, _ in results.values():
         settings = report.get("settings") or {}
@@ -462,6 +465,62 @@ def valid_models(models, names):
 
 
 # Running
+
+
+class FreeBatch:
+    """Per-invocation ceilings supplied after checking both provider consoles."""
+
+    def __init__(self, gemini, groq):
+        if any(type(n) is not int or n < 1 for n in (gemini, groq)):
+            raise ValueError("Supply verified free request budgets for Gemini and Groq")
+        self.remaining = {
+            "generativelanguage.googleapis.com": gemini,
+            "api.groq.com": groq,
+        }
+        self.throttled = False
+        self.stats = {host: Counter() for host in self.remaining}
+
+    async def reserve(self, request):
+        host = request.url.host
+        if self.throttled or not self.remaining.get(host):
+            raise ModelError
+        self.remaining[host] -= 1
+        self.stats[host]["requests"] += 1
+
+    async def observe(self, response):
+        stats = self.stats[response.request.url.host]
+        if response.status_code == 429:
+            self.throttled = True
+            stats["throttled"] += 1
+        if response.status_code != 200:
+            return
+        await response.aread()
+        try:
+            data = response.json()
+        except ValueError:
+            return
+        if not isinstance(data, dict):
+            return
+        counts = data.get("usageMetadata") or data.get("usage")
+        if isinstance(counts, dict):
+            for field in (
+                "promptTokenCount",
+                "totalTokenCount",
+                "prompt_tokens",
+                "completion_tokens",
+            ):
+                value = counts.get(field)
+                if type(value) is int and value >= 0:
+                    stats[field] += value
+                    stats[field + "_samples"] += 1
+
+    def fits_case(self):
+        # One search, one chat embedding, at most one generation.
+        return (
+            not self.throttled
+            and self.remaining["generativelanguage.googleapis.com"] >= 2
+            and self.remaining["api.groq.com"] >= 1
+        )
 
 
 class Recorder(Models):
@@ -544,7 +603,7 @@ async def warm_up(models):
     payload = json.dumps(
         {"question": question, "sources": [{"source": 1, "text": text}]}
     )
-    for attempt in range(3):
+    for attempt in range(1 if models.settings.hosted_synthetic else 3):
         try:
             space = Space.configured(models.settings)
             await models.encoder(space).embed_query(question)
@@ -651,13 +710,16 @@ def run(
     dimensions=384,
     url="http://127.0.0.1:11434",
     hosted=False,
+    gemini_calls=None,
+    groq_calls=None,
     transport=None,
 ):
+    budget = FreeBatch(gemini_calls, groq_calls) if hosted else None
     if hosted and sampling != "fixed":
         raise ValueError("Hosted runs require fixed sampling")
     if name == "blind" and sampling != "fixed":
         raise ValueError("Compare sampling on the regression sets only")
-    if name == "blind" and not reviewed_by:
+    if name == "blind" and not (isinstance(reviewed_by, str) and reviewed_by.strip()):
         raise ValueError("Record the independent review before using the blind set")
     if not tag.isalnum():
         raise ValueError("Use an alphanumeric run name")
@@ -687,8 +749,8 @@ def run(
                 "embedding_model": "gemini-embedding-2",
                 "groq_model": "openai/gpt-oss-120b",
                 "dimensions": runtime.dimensions,
-                "embedding_rpm": runtime.embedding_rpm,
-                "generation_rpm": runtime.generation_rpm,
+                "embedding_rpm": min(8, runtime.embedding_rpm),
+                "generation_rpm": min(8, runtime.generation_rpm),
                 "batch_size": runtime.batch_size,
             }
         )
@@ -716,6 +778,8 @@ def run(
             },
         )
     checkpoint = resumable(path, header) if resume else None
+    if hosted and checkpoint and checkpoint.get("complete") is True:
+        raise ValueError("Run already complete")
     reasons = Reasons()
     events = logging.getLogger("app.api.limits")
     with TestClient(
@@ -726,6 +790,9 @@ def run(
         events.propagate = False
         events.addHandler(reasons)
         client = httpx.AsyncClient(timeout=config.ollama_timeout, transport=transport)
+        if budget:
+            client.event_hooks["request"].append(budget.reserve)
+            client.event_hooks["response"].append(budget.observe)
         try:
             # Hosted aliases are not immutable digests and cannot qualify.
             header["models"] = (
@@ -759,7 +826,10 @@ def run(
             if hosted:
                 # A lost reply may already have consumed the one generation.
                 models.generation.max_attempts = 1
+                models.embedding.max_attempts = 1
             api.app.state.models = models
+            if budget:
+                report.setdefault("batches", []).append(budget.stats)
             api.portal.call(warm_up, models)
             models.reset()
             # The database reserves only four Gemini calls/minute for workers.
@@ -772,7 +842,16 @@ def run(
             finally:
                 gate.delay = normal_delay
             measure(
-                api, source, baseline, models, reasons, report, tenants, owners, path
+                api,
+                source,
+                baseline,
+                models,
+                reasons,
+                report,
+                tenants,
+                owners,
+                path,
+                budget,
             )
         finally:
             events.removeHandler(reasons)
@@ -813,7 +892,9 @@ def prepare(api, source, models):
     return tenants, owners
 
 
-def measure(api, source, baseline, models, reasons, report, tenants, owners, path):
+def measure(
+    api, source, baseline, models, reasons, report, tenants, owners, path, budget
+):
     """Ask each question once, saving after every answer."""
     rows = {row["case"]: row for row in report["rows"]}
 
@@ -826,6 +907,9 @@ def measure(api, source, baseline, models, reasons, report, tenants, owners, pat
     for i, case in enumerate(source["cases"]):
         if i in rows and rows[i]["infrastructure"] is None:
             continue
+        if budget and not budget.fits_case():
+            print("Batch paused. Verify fresh quota before resuming.")
+            break
         if i in rows:
             report["retries"][str(i)] = report["retries"].get(str(i), 0) + 1
         models.reset()
@@ -1047,6 +1131,8 @@ def main():
     start.add_argument("--sampling", choices=["fixed", "default"], default="fixed")
     start.add_argument("--reviewed-by")
     start.add_argument("--hosted", action="store_true")
+    start.add_argument("--gemini-calls", type=int)
+    start.add_argument("--groq-calls", type=int)
     start.add_argument("--resume", action="store_true")
     commands.add_parser("freeze")
     commands.add_parser("check")

@@ -102,6 +102,9 @@ def run(
             else f"{home}/bin:/usr/bin:/bin",
             "MOCK": response,
             "QA_TAG": "test1",
+            "QA_GEMINI_CALLS": "0" if response == "empty" else "12",
+            "QA_GROQ_CALLS": "2",
+            "QA_RESUME": "true" if response == "resume" else "false",
             "EVERWOOD_HOSTED_SYNTHETIC": "false" if response == "disabled" else "true",
             "TEST_PYTHON": sys.executable,
             "BWS_ACCESS_TOKEN": "dummy-stale",
@@ -284,13 +287,16 @@ def test_hosted_qa(home: Path, mode: str) -> None:
     executable(
         Path(".venv/bin/python"),
         """
-[[ $* == "-m checks.quality run "*' --hosted --tag test1' ]]
+[[ $* == *' --hosted --tag test1 --gemini-calls 12 --groq-calls 2'* ]]
+if [[ $MOCK == resume ]]; then [[ ${!#} == --resume ]]; else [[ ${!#} == 2 ]]; fi
 [[ ! -v EVERWOOD_API_DSN && ! -v EVERWOOD_WORKER_DSN && ! -v EVERWOOD_DATABASE_URL ]]
 [[ ! -v BWS_ACCESS_TOKEN && ! -v EVERWOOD_STORAGE_KEY && ! -v EVERWOOD_STORAGE_JWT ]]
 [[ $EVERWOOD_GEMINI_KEY == dummy-gemini && $EVERWOOD_GROQ_KEY == dummy-groq ]]
 echo "$4"
 """,
     )
+    assert run(home, mode, "empty").returncode != 0
+    assert run(home, mode, "resume").stdout.strip() == mode
     assert run(home, mode, "disabled").returncode != 0
     assert run(home, mode, "local").returncode != 0
     assert run(home, mode).stdout.strip() == mode

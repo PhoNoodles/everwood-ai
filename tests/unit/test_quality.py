@@ -427,6 +427,7 @@ def test_the_baseline_validator_is_the_original_one() -> None:
 def identity() -> dict[str, Any]:
     return {
         "candidate": quality.BASELINE,
+        "reviewed_by": "fixture",
         "settings": {"ollama_model": "m", "embedding_model": "e"},
         "models": {"m": "1" * 64, "e": "2" * 64},
     }
@@ -465,6 +466,8 @@ def test_only_identical_grade_evidence_is_reused() -> None:
 @pytest.mark.parametrize(
     "change",
     [
+        {"reviewed_by": "   "},
+        {"reviewed_by": None},
         {"models": {}},
         {"models": {"m": "1" * 64}},
         *[{"models": {"m": v, "e": "2" * 64}} for v in (None, "", " ", "bad")],
@@ -531,3 +534,16 @@ def test_invalid_infrastructure_state_is_not_measured(state: object) -> None:
     rep = report((NO, reply("four", FEE)))
     rep["rows"][0]["infrastructure"] = state
     assert quality.decide(CASES[:1], rep, graded(rep))["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize("reviewer", [" ", "\t", "\n"])
+def test_blank_review_is_rejected(reviewer: str) -> None:
+    with pytest.raises(ValueError, match="independent review"):
+        quality.run("blind", "test", reviewed_by=reviewer)
+
+
+@pytest.mark.parametrize("allowance", [None, 0, -1, True])
+def test_hosted_runs_need_two_verified_allowances(allowance: object) -> None:
+    for budgets in ((allowance, 3), (3, allowance)):
+        with pytest.raises(ValueError, match="request budgets"):
+            quality.FreeBatch(*budgets)

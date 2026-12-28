@@ -23,6 +23,10 @@ esac
 if [[ $mode == independent || $mode == intent ]]; then
     [[ ${EVERWOOD_HOSTED_SYNTHETIC:-} == true && ${QA_TAG:-} =~ ^[a-zA-Z0-9]+$ ]] ||
         fail "Set EVERWOOD_HOSTED_SYNTHETIC=true and an alphanumeric QA_TAG."
+    [[ ${QA_GEMINI_CALLS:-} =~ ^[1-9][0-9]*$ && ${QA_GROQ_CALLS:-} =~ ^[1-9][0-9]*$ ]] ||
+        fail "Supply verified remaining free request budgets for this batch."
+    [[ ${QA_RESUME:-false} == true || ${QA_RESUME:-false} == false ]] ||
+        fail "QA_RESUME must be true or false."
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -76,7 +80,11 @@ launch() {
                 echo 'Hosted evaluation requires explicit synthetic opt-in and no .env.' >&2
                 exit 1
             }
-            exec .venv/bin/python -m checks.quality run "$1" --hosted --tag "${QA_TAG:?Set QA_TAG}"
+            local -a args=(run "$1" --hosted --tag "${QA_TAG:?Set QA_TAG}"
+                --gemini-calls "$QA_GEMINI_CALLS" --groq-calls "$QA_GROQ_CALLS")
+            if [[ ${QA_RESUME:-false} == true ]]; then args+=(--resume); fi
+            # Serialize batches across tags in this worktree before opening checkpoints.
+            exec flock --nonblock . .venv/bin/python -m checks.quality "${args[@]}"
             ;;
     esac
     if [[ $1 != worker && -z ${EVERWOOD_API_DSN//[[:space:]]/} ]]; then

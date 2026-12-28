@@ -391,7 +391,7 @@ def test_hosted_pair(tmp_path, monkeypatch, timeout):
     }.items():
         monkeypatch.setenv("EVERWOOD_" + key, value)
     calls = []
-    sample = {"documents": SOURCE["documents"][:1], "cases": SOURCE["cases"][:1]}
+    sample = {"documents": SOURCE["documents"][:1], "cases": SOURCE["cases"][:2]}
     # Exercise SQL admission under the local fixture budget.
     track = models.track
 
@@ -414,7 +414,8 @@ def test_hosted_pair(tmp_path, monkeypatch, timeout):
                     "embeddings": [
                         {"values": [1.0] * r["outputDimensionality"]}
                         for r in data["requests"]
-                    ]
+                    ],
+                    "usageMetadata": {"promptTokenCount": 15},
                 },
             )
         assert request.url.host == "api.groq.com"
@@ -448,6 +449,8 @@ def test_hosted_pair(tmp_path, monkeypatch, timeout):
                 "hosted",
                 source=sample,
                 hosted=True,
+                gemini_calls=10,
+                groq_calls=2,
                 transport=httpx.MockTransport(hosted),
             )
         assert len(calls) == 2
@@ -461,12 +464,40 @@ def test_hosted_pair(tmp_path, monkeypatch, timeout):
         "hosted",
         source=sample,
         hosted=True,
+        gemini_calls=10,
+        groq_calls=2,
         transport=httpx.MockTransport(hosted),
     )
     assert "synthetic-marker" not in path.read_text()
     report = json.loads(path.read_text())
+    assert not report["complete"]
+    assert len(report["rows"]) == 1
+    assert len(calls) == 2
+    first = report["rows"][0]
+    options = dict(
+        source=sample,
+        hosted=True,
+        gemini_calls=10,
+        groq_calls=2,
+        transport=httpx.MockTransport(hosted),
+        resume=True,
+    )
+    quality.run("sample", "hosted", **options)
+    report = quality.read(path)
     assert report["complete"]
-    assert calls == ["openai/gpt-oss-120b"] * (1 + len(sample["cases"]))
+    assert len(report["batches"]) == 2
+    for batch in report["batches"]:
+        assert batch["api.groq.com"]["requests"] == 2
+        assert batch["api.groq.com"]["prompt_tokens"] == 24
+        assert batch["api.groq.com"]["completion_tokens"] == 16
+        gemini = batch["generativelanguage.googleapis.com"]
+        assert gemini["promptTokenCount"] == 15 * gemini["requests"]
+        assert gemini["promptTokenCount_samples"] == gemini["requests"]
+    assert report["rows"][0] == first
+    assert report["attempts"] == {"0": ["measured"], "1": ["measured"]}
+    with pytest.raises(ValueError, match="already complete"):
+        quality.run("sample", "hosted", **options)
+    assert calls == ["openai/gpt-oss-120b"] * 4
     for row in report["rows"]:
         assert row["reason"] == "model_insufficient"
         assert row["before"] != row["after"]
@@ -475,3 +506,35 @@ def test_hosted_pair(tmp_path, monkeypatch, timeout):
         assert metrics["completion_time_ns"] == 125000000
         assert metrics["http_ns"] > 0
         assert metrics["gate_ns"] > 0
+
+
+def test_free_batch_stops_before_transport_on_exhaustion_or_throttling():
+    import asyncio
+
+    calls = []
+
+    def send(request):
+        calls.append(request.url.host)
+        return httpx.Response(429 if request.url.host == "api.groq.com" else 200)
+
+    async def exercise():
+        budget = quality.FreeBatch(2, 3)
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(send),
+            event_hooks={"request": [budget.reserve], "response": [budget.observe]},
+        ) as client:
+            assert budget.fits_case()
+            gemini = "https://generativelanguage.googleapis.com"
+            groq = "https://api.groq.com"
+            await client.post(gemini)
+            assert not budget.fits_case()
+            await client.post(gemini)
+            with pytest.raises(models.ModelError):
+                await client.post(gemini)
+            await client.post(groq)
+            assert budget.throttled
+            with pytest.raises(models.ModelError):
+                await client.post(groq)
+
+    asyncio.run(exercise())
+    assert len(calls) == 3

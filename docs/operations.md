@@ -351,7 +351,12 @@ rotation. See [ADR 0019](architecture/0019-development-secrets.md) for limits.
 Use `scripts/dev-start.sh verify-hosted` to check both key names without
 starting inference. The shell does not inherit credentials from a completed
 launcher. The evaluation must run as its child. With verified available quota,
-initialized isolated .env.mvp-test roles and no .env file, run
+initialized isolated .env.mvp-test roles and no .env file, set
+`QA_GEMINI_CALLS` and `QA_GROQ_CALLS` to the verified positive free request
+allowances for this batch in the environment. Include setup calls. Run
 `EVERWOOD_HOSTED_SYNTHETIC=true QA_TAG=run01 scripts/dev-start.sh independent`
-or select `intent`. Use unique tags. Keep reports local. Follow the
+or select `intent`. Use unique tags for new runs. After checking the reset
+and assigning fresh budgets, set `QA_RESUME=true` and reuse the same tag
+and configuration. Do not resume uncertain generations or completed runs.
+Keep reports local. Follow the
 [staging gates](staging.md) for review and billing.

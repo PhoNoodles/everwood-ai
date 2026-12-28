@@ -174,3 +174,24 @@ identifier even after a provider changed the weights. Without matching
 immutable digests these runs remain diagnostic under the existing rubric.
 Keep the local digest-based qualification path unchanged. A hosted run on
 blind questions consumes that set even if the verdict is inconclusive.
+
+### Quota-limited batches
+
+Review of 032240d found that a whitespace reviewer could start a blind run
+and overall scoring did not check reviewer presence. Reject missing or blank
+reviewers in both places. A recorded name still needs independent verification.
+
+Use positive per-provider request ceilings on every hosted run, including
+resumes. Count HTTP dispatches from warm-up, ingestion, search and chat.
+Disable hosted transport retries and repeat warm-ups within a batch. A 429
+stops subsequent requests in the batch. Pause before starting a case without
+allowance for both embeddings and one generation. Persist counters with
+case checkpoints. A completed case is skipped on resume, and a pending
+generation still requires manual review. The Linux launcher serializes
+batches per worktree. Do not run concurrent evaluations from other worktrees.
+
+A request allowance cannot establish account tier or token headroom.
+Confirm those separately before each batch. Rebuilding the synthetic
+database fixtures on resume consumes fresh embedding quota. The alternative
+of persisting tenant credentials in report files would create a new secret
+storage requirement.
