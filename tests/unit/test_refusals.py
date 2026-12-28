@@ -158,3 +158,37 @@ def test_only_known_codes_can_reach_the_log(caplog: pytest.LogCaptureFixture) ->
     row = logged("private question text", caplog)
     assert row["refusal"] is None
     assert "private" not in json.dumps(row)
+
+
+@pytest.mark.parametrize(
+    "status,reason",
+    [
+        ("insufficient", Refusal.MODEL_INSUFFICIENT),
+        ("clarify", Refusal.MODEL_NEEDS_CONTEXT),
+        ("multiple", Refusal.MODEL_MULTIPLE),
+    ],
+)
+def test_placeholder_is_discarded(status: str, reason: Refusal) -> None:
+    raw = draft(status=status, evidence=[{"source": 1, "quote": ""}])
+    assert review(raw, []) == review(draft(status=status, evidence=[]), [])
+    assert review(raw, []).reason == reason
+
+
+@pytest.mark.parametrize("status", ["answered", "partial"])
+def test_empty_quote_cannot_hide_among_valid_citations(status: str) -> None:
+    with pytest.raises(MalformedDraft):
+        review(
+            draft(
+                status=status,
+                evidence=[{"source": 1, "quote": BODY}, {"source": 1, "quote": ""}],
+            ),
+            [passage(BODY)],
+        )
+
+
+@pytest.mark.parametrize(
+    "item", [{"source": True, "quote": ""}, {"source": 1, "quote": None}, {"source": 1}]
+)
+def test_abstention_still_requires_typed_evidence(item: object) -> None:
+    with pytest.raises(MalformedDraft):
+        review(draft(status="insufficient", evidence=[item]), [])

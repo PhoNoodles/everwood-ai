@@ -157,3 +157,6 @@ Only confirmed failures before generation can be retried. Once the recorder
 enters generation, a provider error or a later comparison failure leaves the
 case pending and preserves any available draft. A missing checkpoint cannot
 be resumed.
+
+Empty quote placeholders are discarded only on model abstention or clarification.
+Answered and partial drafts still require nonempty quotes on every citation.

@@ -5,10 +5,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.providers.models import ModelError, Models
 from app.repositories.retrieval import Hit
@@ -231,13 +231,22 @@ MAX_QUOTE = 1000
 
 class Evidence(BaseModel):
     source: int = Field(ge=1, strict=True)
-    quote: str = Field(min_length=1, max_length=MAX_QUOTE)
+    quote: str = Field(max_length=MAX_QUOTE)
 
 
 class Draft(BaseModel):
     status: Literal["answered", "partial", "insufficient", "clarify", "multiple"]
     answer: str = Field(max_length=2000)
     evidence: list[Evidence] = Field(max_length=20)
+
+    @model_validator(mode="after")
+    def require_substantive_quotes(self) -> Self:
+        # Abstentions discard evidence. Never render an empty citation.
+        if self.status in ("answered", "partial") and any(
+            not item.quote for item in self.evidence
+        ):
+            raise ValueError("Empty citation")
+        return self
 
 
 class Citation(BaseModel):

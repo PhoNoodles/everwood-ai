@@ -53,6 +53,7 @@ def test_reasons_are_logged_but_never_returned(monkeypatch, caplog, shared):
             {"evidence": [{"source": 1, "quote": "private-marker"}]},
             {"answer": "Pickup costs $6."},
             {"status": "insufficient"},
+            {"status": "insufficient", "evidence": [{"source": 1, "quote": ""}]},
         ):
             raw = {
                 "status": "answered",
@@ -66,6 +67,7 @@ def test_reasons_are_logged_but_never_returned(monkeypatch, caplog, shared):
         None,
         "quote_mismatch",
         "unsupported_number",
+        "model_insufficient",
         "model_insufficient",
     ]
     assert all(b.keys() == PUBLIC and b == bodies[0] for b in bodies)
