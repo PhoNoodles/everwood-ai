@@ -277,6 +277,7 @@ out-of-band repairs. Budget additional memory for Python, timers and
 in-flight requests. Check provider identities after model changes. Follow
 [ADR 0014](architecture/0014-exact-cache.md) for the privacy boundary and
 [study 007](experiments/007-cache.md) for the local experiment.
+
 ## Ubuntu development with Bitwarden
 
 Run these commands at the repository root with Bash, uv and the Bitwarden

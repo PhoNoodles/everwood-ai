@@ -13,7 +13,7 @@ the migrations and the API and worker role tests. Used the cached Supabase
 image because the Supabase CLI was unavailable. Run the
 [verification steps](operations.md#verification) in a separate QA environment.
 
-- 472 offline tests, 86 checks under checks/, four Node contract tests,
+- 503 offline tests, 86 checks under checks/, four Node contract tests,
   Ruff lint and format, mypy and Docker Compose build passed.
 - An upload queued before restarting the database survived. A fresh worker
   recovered an expired lease, rejected a stale worker and published the
@@ -46,19 +46,40 @@ evidence was present for 16/16 independent and 22/24 intent cases (15 single,
 seven distributed, two misses). Excluded 14 cases without evidence labels.
 These results do not measure hosted semantic retrieval or generated answers.
 
+## Why two keyword cases missed
+
+Zero-based intent cases 16 and 24 ask about “pick up”. The required
+bakery2 text uses “pickup”. PostgreSQL English full-text search drops
+“up” and keeps “pick” distinct from “pickup”. The delivery document
+matches “order”. Increasing k from two to three still missed bakery2
+through the API because the keyword filter had already excluded it.
+
+In an isolated SQL replay on the two regression sets, adding “pickup”
+to the OR query recovered case 24. In case 16 all three documents tied
+at 0.1 and the pickup text ranked third by body. Adding 0.1 to the score
+of a matching compound when the question contained “pick up” recovered
+both, giving 40/40 labelled cases in this exploratory replay. This rule
+was selected after inspecting the failures. It needs new examples before
+adoption. Case 16 also triggers multiple-question clarification when
+screened. No candidate code, frozen inputs or grades changed.
+
 ## Hosted procedure
+
+Bitwarden verification and both authenticated model metadata requests
+succeeded. The launcher previously existed only on the development branch,
+and its verify command checked DSNs alone. The metadata responses did
+not establish free quota, billing status or remaining account allowance.
+See [QA launch instructions](operations.md#synthetic-qa-through-bitwarden).
 
 1. Verify the independent review and prior blind-set exposure history before
    using blind questions. Run `uv run python -m checks.quality check`.
    Follow the [qualification rules](../evals/qualification.md) for a new
    blind set if a model has already seen it.
-2. Use a fresh isolated QA database. Inject EVERWOOD_GEMINI_KEY and
-   EVERWOOD_GROQ_KEY through a secret manager and explicitly set
-   EVERWOOD_HOSTED_SYNTHETIC=true. Verify free quota for warm-up, document
+2. Use a fresh isolated QA database. Run `scripts/dev-start.sh verify-hosted`. Verify free quota for warm-up, document
    batches, search, chat and retries. Set EVERWOOD_EMBEDDING_RPM and
    EVERWOOD_GENERATION_RPM within account limits. RPM does not cap spend.
 3. Within authorized quota, start with
-   `uv run python -m checks.quality run independent --hosted --tag hosted01`.
+   `EVERWOOD_HOSTED_SYNTHETIC=true QA_TAG=hosted01 scripts/dev-start.sh independent`.
    Inspect failures before proceeding. Stop for review on uncertain execution.
    Keep reports private. Each chat_metrics entry separates gate_ns from
    http_ns (including network). Groq prompt_time_ns, completion_time_ns,
@@ -71,6 +92,10 @@ These results do not measure hosted semantic retrieval or generated answers.
    answer rates, token totals or latency claims are available.
 
 ## Deployment gate
+
+The [loopback TLS rehearsal](bookings.md#private-https-rehearsal) passed
+with two tenants and six HTTP 403 denials. Actual private routing, widget
+authentication and trust from the deployed Bookings runtime remain open.
 
 Follow [Linux preparation](operations.md#linux-deployment-preparation).
 Verify private TLS from the Bookings runtime, role-separated credentials,
