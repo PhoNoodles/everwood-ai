@@ -3,7 +3,9 @@
 **Hold for independent review and live evaluation.** No customer data,
 production deployment or Bookings product changes. The local starting point
 was 921303d707b15e737ab36ec10b88fbfc41246d07 (464 offline tests), four commits
-ahead of 5653355. Main was dc2d893. The new freeze points at 032240d.
+ahead of 5653355. Main was dc2d893. The freeze now points at 3c273e9.
+This replaces 032240d after changes to the harness. Application code,
+including both grounding and retrieval, is identical between candidates.
 Dataset fingerprints and the [rubric](../evals/qualification.md) are unchanged.
 
 ## Local evidence
@@ -13,7 +15,7 @@ the migrations and the API and worker role tests. Used the cached Supabase
 image because the Supabase CLI was unavailable. Run the
 [verification steps](operations.md#verification) in a separate QA environment.
 
-- 503 offline tests, 86 checks under checks/, four Node contract tests,
+- 512 offline tests, 87 checks under checks/, four Node contract tests,
   Ruff lint and format, mypy and Docker Compose build passed.
 - An upload queued before restarting the database survived. A fresh worker
   recovered an expired lease, rejected a stale worker and published the
@@ -75,8 +77,14 @@ See [QA launch instructions](operations.md#synthetic-qa-through-bitwarden).
    using blind questions. Run `uv run python -m checks.quality check`.
    Follow the [qualification rules](../evals/qualification.md) for a new
    blind set if a model has already seen it.
-2. Use a fresh isolated QA database. Run `scripts/dev-start.sh verify-hosted`. Verify free quota for warm-up, document
-   batches, search, chat and retries. Set EVERWOOD_EMBEDDING_RPM and
+2. Use a fresh isolated QA database. Run `scripts/dev-start.sh verify-hosted`.
+   Spending authorization is $0. Verify the free tier for the exact accounts,
+   model access and remaining request and token quotas before any inference.
+   Check the [Google dashboard](https://aistudio.google.com/rate-limit)
+   and [Groq organization limits](https://console.groq.com/settings/organization/limits).
+   Include warm-up, document batches, search and chat in each allowance.
+   Export QA_GEMINI_CALLS and QA_GROQ_CALLS using the verified free budgets.
+   Set EVERWOOD_EMBEDDING_RPM and
    EVERWOOD_GENERATION_RPM within account limits. RPM does not cap spend.
 3. Within authorized quota, start with
    `EVERWOOD_HOSTED_SYNTHETIC=true QA_TAG=hosted01 scripts/dev-start.sh independent`.
@@ -84,7 +92,12 @@ See [QA launch instructions](operations.md#synthetic-qa-through-bitwarden).
    Keep reports private. Each chat_metrics entry separates gate_ns from
    http_ns (including network). Groq prompt_time_ns, completion_time_ns,
    queue_time_ns and input/output token counts are reported when available.
-   Missing fields cannot establish zero cost or time.
+   Batch counters include setup and search. Each token field has a sample
+   count. Missing fields cannot establish zero cost or time. A checkpoint
+   covers completed cases. Failed setup or an interrupted call can consume
+   quota beyond recorded usage. Confirm remaining capacity again after
+   resets, then resume with QA_RESUME=true and the original tag. A pending
+   case blocks resume, even after a reset.
 4. Follow the grading workflow in [study 011](experiments/011-false-refusals.md).
    Hosted aliases lack immutable model digests. They cannot satisfy the
    existing overall pass condition. Preserve the blind set for an eligible
@@ -94,7 +107,10 @@ See [QA launch instructions](operations.md#synthetic-qa-through-bitwarden).
 ## Deployment gate
 
 The [loopback TLS rehearsal](bookings.md#private-https-rehearsal) passed
-with two tenants and six HTTP 403 denials. Actual private routing, widget
+with two tenants, six cross-tenant denials and a separate revoked-key
+denial on chat. Revoked document access also returned 403. Both tenants
+recovered after a simulated provider outage and the first tenant accepted
+rotated credentials. Actual private routing, widget
 authentication and trust from the deployed Bookings runtime remain open.
 
 Follow [Linux preparation](operations.md#linux-deployment-preparation).

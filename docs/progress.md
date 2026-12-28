@@ -1,6 +1,6 @@
 # Development tracker
 
-[Staging verification](staging.md) covers Bitwarden verification, local load, keyword misses and the Bookings HTTPS rehearsal. Independent review and live qualification remain open.
+[Staging verification](staging.md) covers Bitwarden verification, bounded evaluation batches, keyword misses and HTTPS recovery. Independent review and live qualification remain open.
 
 The [learning guide](learning.md) covers the original MVP. Continue in order
 using the [experiment index](experiments/README.md) and the current notes here.

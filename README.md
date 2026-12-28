@@ -11,7 +11,7 @@ Start with the [learning guide](docs/learning.md), [progress tracker](docs/progr
 [experiment index](docs/experiments/README.md)
 and [provider decision](docs/architecture/0009-hosted-development.md).
 
-See [staging evidence and remaining gates](docs/staging.md) and [Bitwarden QA setup](docs/operations.md#synthetic-qa-through-bitwarden).
+See [staging evidence and remaining gates](docs/staging.md) and [Bitwarden QA and batch limits](docs/operations.md#synthetic-qa-through-bitwarden).
 
 ## Vision
 
