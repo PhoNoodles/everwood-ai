@@ -119,3 +119,14 @@ bases, concurrent requests, throttling and malicious citation text. Rotation
 requires issuing a fresh scoped key, updating the server mapping, verifying
 with a synthetic question and revoking the previous digest. Monitor expired
 usage reservations when revoking in-flight requests.
+
+## Staging contract check
+
+Run `uv run python -m contracts.verify_api` from the repository root
+with Node.js and an isolated QA database initialized per [operations](operations.md).
+The check provisions a synthetic binding, uploads an unpublished document,
+runs the worker, publishes, unpublishes and deletes it. It passes actual chat
+responses to the Node reference over stdin and verifies citation redaction.
+Inference and widget authentication are simulated. The separate Node suite
+covers request forwarding and failures. See the [staging checklist](staging.md)
+before enabling a real mapping.
