@@ -12,10 +12,12 @@ from threading import Thread
 from uuid import UUID
 
 import httpx
+import psycopg
 import uvicorn
 from dotenv import dotenv_values
 
 from app.main import create_app
+from app.providers.models import ModelError
 from checks.issue_binding import issue
 from checks.setup_db import dsn
 from checks.test_usage import tenant
@@ -33,7 +35,11 @@ async def scripted(system, question):
     )
 
 
-def exercise(api, origin, root):
+async def unavailable(system, question):
+    raise ModelError
+
+
+def exercise(api, origin, root, models):
     bindings = []
     for fee in (7, 9):
         admin, _ = business()
@@ -64,20 +70,48 @@ def exercise(api, origin, root):
                 queryKey=keys["QUERY"],
             )
         )
-    for withdrawn in (False, True):
-        if withdrawn:
-            path, headers = withdrawal
-            api.delete(path, headers=headers).raise_for_status()
+
+    def verify(phase):
+        trusted = {"NODE_EXTRA_CA_CERTS": str(root / "cert.pem")}
         subprocess.run(  # noqa: S603 - fixed script, no shell
             [shutil.which("node"), "contracts/private_tls.mjs"],
-            env={"NODE_EXTRA_CA_CERTS": str(root / "cert.pem")},
-            input=json.dumps(
-                dict(origin=origin, bindings=bindings, withdrawn=withdrawn)
-            ),
+            env={} if phase == "untrusted" else trusted,
+            input=json.dumps(dict(origin=origin, bindings=bindings, phase=phase)),
             text=True,
             timeout=30,
             check=True,
         )
+
+    verify("untrusted")
+    verify("published")
+    models.answer = unavailable
+    try:
+        verify("outage")
+    finally:
+        models.answer = scripted
+    verify("recovered")
+
+    # Revoke only this test's newly created first base. Its cache is warm.
+    first = bindings[0]
+    path, headers = withdrawal
+    with psycopg.connect(dsn()) as db:
+        changed = db.execute(
+            "update rag.credentials set revoked=true where tenant_id=%s and base_id=%s",
+            (first["tenant"], first["base"]),
+        )
+        if changed.rowcount != 2:
+            raise RuntimeError("Expected one test credential pair")
+    verify("revoked")
+    if api.delete(path, headers=headers).status_code != 403:
+        raise RuntimeError("Revoked document credential was not denied")
+    output = root / "rotated"
+    issue(dsn(), UUID(first["tenant"]), UUID(first["base"]), output)
+    keys = dotenv_values(output)
+    first["queryKey"] = keys["QUERY"]
+    headers["Authorization"] = "Bearer " + keys["DOCUMENTS"]
+    verify("rotated")
+    api.delete(path, headers=headers).raise_for_status()
+    verify("withdrawn")
 
 
 def main():
@@ -146,7 +180,7 @@ def main():
                 trust_env=False,
             ) as api:
                 api.get("/health/ready").raise_for_status()
-                exercise(api, origin, root)
+                exercise(api, origin, root, app.state.models)
         finally:
             server.should_exit = True
             thread.join(timeout=10)

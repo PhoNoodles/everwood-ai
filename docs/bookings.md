@@ -151,3 +151,13 @@ Use distinct tenant-specific query and document credentials from the
 server-side mapping. Repeat the two-business exercise from the actual
 runtime with synthetic content before enabling any widget. Keep TLS
 verification enabled. Fail closed on missing mappings or upstream errors.
+
+The rehearsal now verifies seven stages. Node first connects without the
+test CA and must show the unavailable response. After both tenants answer,
+a fresh question exercises a provider outage and recovery. With the original
+question cached, revoke both service keys for the first base. Its old query
+key must yield the public fallback and its document key must receive 403.
+The second tenant continues answering. Issue replacement keys, repeat the
+query and withdraw the document with the new document key. This uses
+synthetic QA bindings only. Revoke-first ordering deliberately exercises
+an outage and is not a zero-downtime rotation procedure.
