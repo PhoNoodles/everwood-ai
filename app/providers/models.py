@@ -103,6 +103,9 @@ class Choice(BaseModel):
 
 
 class Usage(BaseModel):
+    prompt_time: object = None
+    completion_time: object = None
+    queue_time: object = None
     prompt_tokens: int
     completion_tokens: int
 
@@ -116,6 +119,7 @@ class Transport:
     def __init__(self, client: httpx.AsyncClient, rpm: int) -> None:
         self.client = client
         self.gate = Gate(rpm)
+        self.max_attempts = 3
         self.metrics: Counter[str] = Counter()
 
     async def post(
@@ -128,17 +132,23 @@ class Transport:
         model: str = "unknown",
         operation: str = "generate",
     ) -> bytes:
-        for attempt in range(3):
+        for attempt in range(self.max_attempts):
+            queued = time.perf_counter_ns()
             await self.gate.wait()
+            self.metrics["gate_ns"] += time.perf_counter_ns() - queued
             self.metrics["requests"] += 1
             delay = retry_delay(attempt)
             try:
                 async with track(
                     operation, provider, model, retry=attempt > 0
                 ) as usage:
-                    r = await self.client.post(
-                        url, json=data, headers=headers, timeout=45
-                    )
+                    started = time.perf_counter_ns()
+                    try:
+                        r = await self.client.post(
+                            url, json=data, headers=headers, timeout=45
+                        )
+                    finally:
+                        self.metrics["http_ns"] += time.perf_counter_ns() - started
                     usage.response(r)
                     if usage.cooldown and current.get():
                         raise Limited(usage.cooldown, True)
@@ -152,7 +162,7 @@ class Transport:
                     self.gate.next = max(self.gate.next, time.monotonic() + delay)
             except httpx.TransportError:
                 pass
-            if attempt < 2 and delay <= 10:
+            if attempt + 1 < self.max_attempts and delay <= 10:
                 await asyncio.sleep(delay)
             else:
                 break
@@ -265,6 +275,11 @@ class GroqClient:
             input_tokens=result.usage.prompt_tokens,
             output_tokens=result.usage.completion_tokens,
         )
+        # Optional provider timings in seconds. Missing telemetry is unknown.
+        for field in ("prompt_time", "completion_time", "queue_time"):
+            value = getattr(result.usage, field)
+            if type(value) in (float, int) and 0 <= value < 86400:
+                self.transport.metrics[field + "_ns"] += round(value * 1e9)
         return result.choices[0].message.content
 
 

@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 
+from app.providers import models
 from checks import quality
 from checks.test_workflow import fake
 
@@ -376,3 +377,101 @@ def test_missing_checkpoint_is_not_a_fresh_run(study):
     with pytest.raises(FileNotFoundError):
         start("missing", resume=True)
     assert not ollama.questions
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_hosted_pair(tmp_path, monkeypatch, timeout):
+    monkeypatch.setattr(quality, "RESULTS", tmp_path)
+    for key, value in {
+        "HOSTED_SYNTHETIC": "true",
+        "GROQ_KEY": "synthetic-marker",
+        "GEMINI_KEY": "synthetic-marker",
+        "GENERATION_RPM": "60000",
+        "EMBEDDING_RPM": "60000",
+    }.items():
+        monkeypatch.setenv("EVERWOOD_" + key, value)
+    calls = []
+    sample = {"documents": SOURCE["documents"][:1], "cases": SOURCE["cases"][:1]}
+    # Exercise SQL admission under the local fixture budget.
+    track = models.track
+
+    def scripted(operation, provider, model, **kwargs):
+        return track(operation, "ollama", model, **kwargs)
+
+    monkeypatch.setattr(models, "track", scripted)
+
+    async def immediate(self):
+        return None
+
+    monkeypatch.setattr(models.Gate, "wait", immediate)
+
+    def hosted(request):
+        data = json.loads(request.content)
+        if request.url.host == "generativelanguage.googleapis.com":
+            return httpx.Response(
+                200,
+                json={
+                    "embeddings": [
+                        {"values": [1.0] * r["outputDimensionality"]}
+                        for r in data["requests"]
+                    ]
+                },
+            )
+        assert request.url.host == "api.groq.com"
+        assert data["temperature"] == 0
+        calls.append(data["model"])
+        if timeout and len(calls) > 1:
+            raise httpx.ReadTimeout("lost reply")
+        draft = {
+            "status": "insufficient",
+            "answer": "",
+            "evidence": [{"source": 1, "quote": ""}],
+        }
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": json.dumps(draft)}}
+                ],
+                "usage": {
+                    "prompt_tokens": 12,
+                    "completion_tokens": 8,
+                    "completion_time": 0.125,
+                },
+            },
+        )
+
+    if timeout:
+        with pytest.raises(RuntimeError, match="uncertain measurement"):
+            quality.run(
+                "sample",
+                "hosted",
+                source=sample,
+                hosted=True,
+                transport=httpx.MockTransport(hosted),
+            )
+        assert len(calls) == 2
+        assert (
+            json.loads((tmp_path / "quality-sample-hosted.json").read_text())["pending"]
+            == 0
+        )
+        return
+    path = quality.run(
+        "sample",
+        "hosted",
+        source=sample,
+        hosted=True,
+        transport=httpx.MockTransport(hosted),
+    )
+    assert "synthetic-marker" not in path.read_text()
+    report = json.loads(path.read_text())
+    assert report["complete"]
+    assert calls == ["openai/gpt-oss-120b"] * (1 + len(sample["cases"]))
+    for row in report["rows"]:
+        assert row["reason"] == "model_insufficient"
+        assert row["before"] != row["after"]
+        metrics = row["chat_metrics"]["generation"]
+        assert metrics["input_tokens"] == 12
+        assert metrics["completion_time_ns"] == 125000000
+        assert metrics["http_ns"] > 0
+        assert metrics["gate_ns"] > 0

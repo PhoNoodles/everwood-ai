@@ -160,3 +160,17 @@ be resumed.
 
 Empty quote placeholders are discarded only on model abstention or clarification.
 Answered and partial drafts still require nonempty quotes on every citation.
+
+## Hosted diagnostic runs
+
+Use explicit hosted opt-in and the same frozen sets, chunking and replay path.
+A lost generation response blocks replay because a second attempt could
+silently replace the first draft. Embedding retries remain bounded. Pace
+ingestion at the lower of the configured rate and four requests per minute
+with a small margin for the default database worker budget.
+
+Record model aliases as aliases. Hashing their names would give a stable
+identifier even after a provider changed the weights. Without matching
+immutable digests these runs remain diagnostic under the existing rubric.
+Keep the local digest-based qualification path unchanged. A hosted run on
+blind questions consumes that set even if the verdict is inconclusive.

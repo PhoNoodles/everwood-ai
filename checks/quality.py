@@ -1,4 +1,4 @@
-"""Paired grounding study. Opt-in, local Ollama and synthetic data only.
+"""Paired grounding study. Opt-in, synthetic data only.
 
 One generated draft per question is judged by the original and the current
 validator, so model randomness cannot explain a difference between the arms.
@@ -553,7 +553,7 @@ async def warm_up(models):
         except Exception as error:
             # A cold model can take longer to load than one request allows.
             print("Warm-up attempt", attempt + 1, type(error).__name__, flush=True)
-    raise RuntimeError("The local models did not become ready")
+    raise RuntimeError("The models did not become ready")
 
 
 async def ingest(versions, models):
@@ -650,8 +650,11 @@ def run(
     embedding="all-minilm:latest",
     dimensions=384,
     url="http://127.0.0.1:11434",
+    hosted=False,
     transport=None,
 ):
+    if hosted and sampling != "fixed":
+        raise ValueError("Hosted runs require fixed sampling")
     if name == "blind" and sampling != "fixed":
         raise ValueError("Compare sampling on the regression sets only")
     if name == "blind" and not reviewed_by:
@@ -669,6 +672,27 @@ def run(
         source = load(name)
     baseline = baseline_validator()
     config = configuration(SETS.get(name, 4), model, embedding, dimensions, url)
+    if hosted:
+        runtime = Settings()
+        if not runtime.hosted_synthetic or not all(
+            key and key.get_secret_value().strip()
+            for key in (runtime.gemini_key, runtime.groq_key)
+        ):
+            raise ValueError("Hosted synthetic opt-in and both provider keys required")
+        config = config.model_copy(
+            update={
+                "hosted_synthetic": True,
+                "embedding_provider": "gemini",
+                "generation_provider": "groq",
+                "embedding_model": "gemini-embedding-2",
+                "groq_model": "openai/gpt-oss-120b",
+                "dimensions": runtime.dimensions,
+                "embedding_rpm": runtime.embedding_rpm,
+                "generation_rpm": runtime.generation_rpm,
+                "batch_size": runtime.batch_size,
+            }
+        )
+        Space.configured(config)
     header = {
         "set": name,
         "dataset": fingerprint(source),
@@ -678,6 +702,19 @@ def run(
         "reviewed_by": reviewed_by,
         "settings": config.model_dump(mode="json", include=RECORDED),
     }
+    if hosted:
+        header["settings"] = config.model_dump(
+            mode="json",
+            include={k for k in RECORDED if not k.startswith("ollama")}
+            | {
+                "generation_provider",
+                "embedding_provider",
+                "groq_model",
+                "embedding_rpm",
+                "generation_rpm",
+                "batch_size",
+            },
+        )
     checkpoint = resumable(path, header) if resume else None
     reasons = Reasons()
     events = logging.getLogger("app.api.limits")
@@ -690,8 +727,11 @@ def run(
         events.addHandler(reasons)
         client = httpx.AsyncClient(timeout=config.ollama_timeout, transport=transport)
         try:
-            header["models"] = api.portal.call(
-                installed, client, url, [model, embedding]
+            # Hosted aliases are not immutable digests and cannot qualify.
+            header["models"] = (
+                {"gemini": config.embedding_model, "groq": config.groq_model}
+                if hosted
+                else api.portal.call(installed, client, url, [model, embedding])
             )
             report = {**header, "complete": False, "retries": {}, "rows": []}
             if checkpoint is not None:
@@ -700,22 +740,37 @@ def run(
                         "The saved run used different inputs. Model digests changed"
                     )
                 report = checkpoint
-            local = OllamaClient(
-                base_url=url,
-                model=model,
-                client=client,
-                num_ctx=config.ollama_num_ctx,
-                num_predict=config.ollama_num_predict,
-                keep_alive=config.ollama_keep_alive,
-                think=config.ollama_think,
+            local = (
+                None
+                if hosted
+                else OllamaClient(
+                    base_url=url,
+                    model=model,
+                    client=client,
+                    num_ctx=config.ollama_num_ctx,
+                    num_predict=config.ollama_num_predict,
+                    keep_alive=config.ollama_keep_alive,
+                    think=config.ollama_think,
+                )
             )
             if sampling == "default":
                 local.grounded_temperature = None
             models = Recorder(config, client, local)
+            if hosted:
+                # A lost reply may already have consumed the one generation.
+                models.generation.max_attempts = 1
             api.app.state.models = models
             api.portal.call(warm_up, models)
             models.reset()
-            tenants, owners = prepare(api, source, models)
+            # The database reserves only four Gemini calls/minute for workers.
+            gate = models.embedding.gate
+            normal_delay = gate.delay
+            if hosted:
+                gate.delay = max(normal_delay, 15.1)
+            try:
+                tenants, owners = prepare(api, source, models)
+            finally:
+                gate.delay = normal_delay
             measure(
                 api, source, baseline, models, reasons, report, tenants, owners, path
             )
@@ -816,6 +871,8 @@ def ask(api, case, base, customer, baseline, models, reasons, owners, pending, i
     hits = [Hit.model_validate(h) for h in search.json()]
     pending(i)
     started = time.perf_counter()
+    transports = {"embedding": models.embedding, "generation": models.generation}
+    previous = {key: value.metrics.copy() for key, value in transports.items()}
     response = api.post(base + "/chat", headers=customer, json=body)
     elapsed = round(1000 * (time.perf_counter() - started), 1)
     if response.is_error and not (models.empty or reasons.last == "malformed_draft"):
@@ -845,6 +902,10 @@ def ask(api, case, base, customer, baseline, models, reasons, owners, pending, i
         "before": before,
         "after": after,
         "elapsed_ms": elapsed,
+        "chat_metrics": {
+            key: dict(value.metrics - previous[key])
+            for key, value in transports.items()
+        },
         "draft": models.raw,
     }
 
@@ -985,6 +1046,7 @@ def main():
     start.add_argument("--tag", required=True)
     start.add_argument("--sampling", choices=["fixed", "default"], default="fixed")
     start.add_argument("--reviewed-by")
+    start.add_argument("--hosted", action="store_true")
     start.add_argument("--resume", action="store_true")
     commands.add_parser("freeze")
     commands.add_parser("check")

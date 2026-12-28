@@ -161,7 +161,7 @@ def test_only_known_codes_can_reach_the_log(caplog: pytest.LogCaptureFixture) ->
 
 
 @pytest.mark.parametrize(
-    "status,reason",
+    ("status", "reason"),
     [
         ("insufficient", Refusal.MODEL_INSUFFICIENT),
         ("clarify", Refusal.MODEL_NEEDS_CONTEXT),

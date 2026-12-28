@@ -32,4 +32,4 @@ See [ADR 0010 — MVP implementation](0010-mvp.md) and [future requirements](fut
 
 [0017 · Single intent](0017-single-intent.md) scopes clarification and related details.
 
-[0018 · Grounding diagnostics](0018-grounding-diagnostics.md) defines tolerated formatting, refusal codes and safe qualification recovery. Awaiting fresh independent review and live quality qualification.
+[0018 · Grounding diagnostics](0018-grounding-diagnostics.md) defines tolerated formatting, refusal codes and safe qualification recovery, including hosted diagnostics. Awaiting fresh independent review and live quality qualification.
