@@ -130,3 +130,24 @@ responses to the Node reference over stdin and verifies citation redaction.
 Inference and widget authentication are simulated. The separate Node suite
 covers request forwarding and failures. See the [staging checklist](staging.md)
 before enabling a real mapping.
+
+## Private HTTPS rehearsal
+
+Run `uv run python -m contracts.private_tls` with Node.js, OpenSSL and
+the isolated QA database. The test creates a one-day local certificate,
+checks rejection without trust, and starts Uvicorn only on 127.0.0.1 with
+a dynamic port. The Node adapter uses its normal fetch path with the
+temporary trust anchor. Synthetic service keys travel over stdin, never
+as command arguments. Two tenants have different fees for the same question.
+The test swaps tenant, base and query key independently, withdraws one
+document after cache warming, then checks both businesses again.
+
+This exercises TLS, HTTP authentication, SQL policy, ingestion and the
+adapter on one host. The widget lookup and generation are scripted.
+The test certificate and bindings are temporary and cannot be reused for
+staging. Use a private DNS name covered by the staging certificate, restrict
+ingress to the Bookings runtime, and install the issuing CA there if private.
+Use distinct tenant-specific query and document credentials from the
+server-side mapping. Repeat the two-business exercise from the actual
+runtime with synthetic content before enabling any widget. Keep TLS
+verification enabled. Fail closed on missing mappings or upstream errors.
